@@ -1,0 +1,46 @@
+{
+  "name": "online-ordering",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "npm run prisma:generate && next build",
+    "start": "next start",
+    "lint": "eslint",
+    "prisma:generate": "node scripts/prisma-generate.mjs",
+    "postinstall": "npm run prisma:generate",
+    "db:push": "node scripts/db-push.mjs",
+    "db:push:sqlite": "node scripts/db-push-sqlite.mjs",
+    "db:push:postgres": "prisma db push --schema prisma/schema.postgres.prisma",
+    "db:migrate:deploy": "prisma migrate deploy --schema prisma/schema.postgres.prisma",
+    "db:seed": "node scripts/db-seed.mjs",
+    "db:seed:sqlite": "prisma db seed --schema prisma/schema.prisma",
+    "db:seed:postgres": "prisma db seed --schema prisma/schema.postgres.prisma",
+    "db:studio": "prisma studio --schema prisma/schema.prisma",
+    "db:studio:postgres": "prisma studio --schema prisma/schema.postgres.prisma",
+    "smoke": "tsx scripts/smoke-test.ts"
+  },
+  "dependencies": {
+    "@line/liff": "^2.32.1",
+    "@prisma/client": "^6.19.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "prisma": "^6.19.0",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  }
+}

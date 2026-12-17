@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f7f2e8;
+  --paper-deep: #efe7d8;
+  --ink: #2a2520;
+  --ink-muted: #6a6258;
+  --line: #d8ccba;
+  --seal: #b63a2b;
+  --seal-soft: #d85a4a;
+  --card: #fffaf2;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-deep: var(--paper-deep);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-seal: var(--seal);
+  --color-seal-soft: var(--seal-soft);
+  --color-card: var(--card);
+  --font-sans: var(--font-noto-sans);
+  --font-serif: var(--font-noto-serif);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-noto-sans), "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+
+.font-serif-title {
+  font-family: var(--font-noto-serif), "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+}
+
+.paper-texture {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(42, 37, 32, 0.018) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+::selection {
+  background: #e8d6c8;
+  color: #2a2520;
+}
+
+input, select, textarea, button {
+  font: inherit;
+}
