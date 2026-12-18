@@ -10,23 +10,31 @@ export async function GET(request: Request) {
   const unauthorized = await requireAdminAuth(request);
   if (unauthorized) return unauthorized;
 
-  const categories = await prisma.category.findMany({
-    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
-    include: {
-      items: {
-       orderBy: { id: "asc" },
-        select: {
-          id: true,
-          name: true,
-          price: true,
-          isAvailable: true,
-          categoryId: true,
+  try {
+    const categories = await prisma.category.findMany({
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      include: {
+        items: {
+          orderBy: { id: "asc" },
+          select: {
+            id: true,
+            name: true,
+            price: true,
+            isAvailable: true,
+            categoryId: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  return NextResponse.json({ categories });
+    return NextResponse.json({ categories });
+  } catch (err) {
+    console.error("[GET /api/admin/menu-items]", err);
+    return NextResponse.json(
+      { error: "伺服器查詢菜單庫存失敗。" },
+      { status: 500 },
+    );
+  }
 }
 
 export async function PATCH(request: Request) {
@@ -48,25 +56,33 @@ export async function PATCH(request: Request) {
     return badRequest("請提供 isAvailable（true/false）。");
   }
 
-  const existing = await prisma.menuItem.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-  if (!existing) {
-    return badRequest("找不到該餐點。", 404);
+  try {
+    const existing = await prisma.menuItem.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      return badRequest("找不到該餐點。", 404);
+    }
+
+    const updated = await prisma.menuItem.update({
+      where: { id },
+      data: { isAvailable: body.isAvailable },
+      select: {
+        id: true,
+        name: true,
+        price: true,
+        isAvailable: true,
+        categoryId: true,
+      },
+    });
+
+    return NextResponse.json({ item: updated });
+  } catch (err) {
+    console.error("[PATCH /api/admin/menu-items]", err);
+    return NextResponse.json(
+      { error: "更新庫存狀態失敗。" },
+      { status: 500 },
+    );
   }
-
-  const updated = await prisma.menuItem.update({
-    where: { id },
-    data: { isAvailable: body.isAvailable },
-    select: {
-      id: true,
-      name: true,
-      price: true,
-      isAvailable: true,
-      categoryId: true,
-    },
-  });
-
-  return NextResponse.json({ item: updated });
 }

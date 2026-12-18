@@ -16,21 +16,28 @@ export async function GET(request: Request) {
   const unauthorized = await requireAdminAuth(request);
   if (unauthorized) return unauthorized;
 
-  const { searchParams } = new URL(request.url);
-  const activeOnly = searchParams.get("activeOnly") === "true";
-  const query = normalizePhone(searchParams.get("q") ?? "");
+  try {
+    const { searchParams } = new URL(request.url);
+    const activeOnly = searchParams.get("activeOnly") === "true";
+    const query = normalizePhone(searchParams.get("q") ?? "");
 
-  const phones = await prisma.blockedPhone.findMany({
-    where: {
-      ...(activeOnly ? { isActive: true } : {}),
-      ...(query ? { phone: { contains: query } } : {}),
-    },
-    orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
-  });
+    const phones = await prisma.blockedPhone.findMany({
+      where: {
+        ...(activeOnly ? { isActive: true } : {}),
+        ...(query ? { phone: { contains: query } } : {}),
+      },
+      orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
+    });
 
-  return NextResponse.json({ phones });
+    return NextResponse.json({ phones });
+  } catch (err) {
+    console.error("[GET /api/admin/blocked-phones]", err);
+    return NextResponse.json(
+      { error: "伺服器查詢黑名單失敗。" },
+      { status: 500 },
+    );
+  }
 }
-
 export async function POST(request: Request) {
   const unauthorized = await requireAdminAuth(request);
   if (unauthorized) return unauthorized;
