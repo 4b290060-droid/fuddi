@@ -521,10 +521,10 @@ export function MenuPage({ store, categories }: MenuPageProps) {
             <div className="flex items-center justify-between border-b border-line px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/logo.png"
-                  alt={store.name}
-                  className="h-9 w-9 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
-                />
+  src="/logo.png"
+  alt={store.name}
+  className="h-24 w-24 shrink-0 rounded-full border border-line bg-paper-deep object-cover sm:h-28 sm:w-28"
+/>
                 <div>
                   <p className="text-xs tracking-[0.2em] text-ink-muted">YOUR ORDER</p>
                   <h2 className="font-serif-title mt-0.5 text-xl font-bold">
