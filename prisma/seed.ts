@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 
+const prisma = new PrismaClient();
 const STORE_CONFIG = {
   name: "富地食堂 Foodie",
   address: "雲林縣北港鎮好收里 31 號",
