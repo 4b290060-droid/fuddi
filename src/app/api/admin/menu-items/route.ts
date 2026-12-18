@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   } catch (err) {
     console.error("[GET /api/admin/menu-items]", err);
     return NextResponse.json(
-      { error: "伺服器查詢菜單庫存失敗。" },
+      { error: "伺服器查詢餐點庫存失敗。" },
       { status: 500 },
     );
   }
