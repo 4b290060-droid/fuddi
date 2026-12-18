@@ -1,37 +1,15 @@
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
 import { AdminDashboard } from "@/components/admin-dashboard";
-import { isAdminAuthenticatedFromCookies} from "@/lib/admin-auth";
+import { isAdminAuthenticatedFromCookies } from "@/lib/admin-auth";
 
-// cacheComponents is enabled; this route reads runtime data (cookies/db) so opt into blocking render.
-export const instant = false;
-
+export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const authed = await isAdminAuthenticatedFromCookies();
-  if (!authed) {
+  const isAuthenticated = await isAdminAuthenticatedFromCookies();
+
+  if (!isAuthenticated) {
     redirect("/admin/login");
   }
 
-  const [orders, categories] = await Promise.all([
-    prisma.order.findMany({
-      orderBy: { createdAt: "desc" },
-      include: { items: { orderBy: { id: "asc" } } },
-    }),
-    prisma.category.findMany({
-      orderBy: { sortOrder: "asc" },
-      include: { items: { orderBy: { id: "asc" } } },
-    }),
-  ]);
-
-  return (
-   <AdminDashboard
-        initialOrders={orders.map((o) => ({
-          ...o,
-          createdAt: o.createdAt.toISOString(),
-          updatedAt: o.updatedAt.toISOString(),
-        }))}
-        initialCategories={categories}
-      />
-  );
+  return <AdminDashboard />;
 }

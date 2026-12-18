@@ -1,17 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-
-type OrderingMode = "OPEN" | "PAUSED" | "CLOSED";
-
-type StoreStatusDTO = {
-  orderingMode?: OrderingMode | string;
-  statusNote?: string | null;
-};
 
 type BlockedPhoneEntry = {
   id: number;
@@ -23,20 +15,6 @@ type BlockedPhoneEntry = {
   updatedAt: string;
 };
 
-type MenuItemStock = {
-  id: number;
-  name: string;
-  price: number;
-  isAvailable: boolean;
-  categoryId: number;
-};
-
-type MenuCategoryStock = {
-  id: number;
-  name: string;
-  items: MenuItemStock[];
-};
-
 type AdminOrderItem = {
   id: number;
   name: string;
@@ -45,29 +23,33 @@ type AdminOrderItem = {
   subtotal: number;
 };
 
-export type AdminOrder = {
+type AdminOrder = {
   id: number;
-  type: "PICKUP" | "DELIVERY" | string;
+  type: "PICKUP" | "DELIVERY";
   status: string;
   customerName: string;
   customerPhone: string;
   deliveryAddress: string | null;
   pickupTime: string | null;
   note: string | null;
-  lineUserId?: string | null;
   subtotal: number;
   deliveryFee: number;
   totalAmount: number;
   createdAt: string;
-  updatedAt?: string;
   items: AdminOrderItem[];
 };
 
-export type AdminDashboardProps = {
-  initialOrders?: AdminOrder[];
-  initialCategories?: unknown[];
-  initialStoreStatus?: StoreStatusDTO | null;
-  usingDefaultPasscode?: boolean;
+type RevenueSummary = {
+  revenueToday: number;
+  revenue7d: number;
+  revenue30d: number;
+  orderCountToday: number;
+  orderCount7d: number;
+  orderCount30d: number;
+  cancelledCount30d: number;
+  pickupRevenue30d: number;
+  deliveryRevenue30d: number;
+  avgOrderValue30d: number;
 };
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
@@ -75,57 +57,21 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   CONFIRMED: "已接單",
   PREPARING: "製作中",
   READY: "可取餐／配送中",
-  OUT_FOR_DELIVERY: "外送中",
   COMPLETED: "已完成",
   CANCELLED: "已取消",
 };
 
-function normalizeOrderingMode(mode: unknown): OrderingMode {
-  if (mode === "PAUSED" || mode === "CLOSED" || mode === "OPEN") {
-    return mode;
-  }
-  return "OPEN";
-}
-
-async function parseJsonSafe<T>(res: Response): Promise<T | null> {
-  const text = await res.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return null;
-  }
-}
-
-export function AdminDashboard({
-  initialOrders = [],
-  initialStoreStatus = null,
-  usingDefaultPasscode = false,
-}: AdminDashboardProps) {
-  const router = useRouter();
-
-  const [orderingMode, setOrderingMode] = useState<OrderingMode>(
-    normalizeOrderingMode(initialStoreStatus?.orderingMode),
-  );
-  const [statusNote, setStatusNote] = useState(
-    initialStoreStatus?.statusNote ?? "",
-  );
-  const [storeStatusMsg, setStoreStatusMsg] = useState<string | null>(null);
-  const [storeStatusError, setStoreStatusError] = useState<string | null>(null);
-  const [savingStoreStatus, setSavingStoreStatus] = useState(false);
-
-  const [orders, setOrders] = useState<AdminOrder[]>(initialOrders);
+export function AdminDashboard() {
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
-  const [markingNoShowOrderId, setMarkingNoShowOrderId] = useState<
-    number | null
-  >(null);
 
-  const [menuCategories, setMenuCategories] = useState<MenuCategoryStock[]>([]);
-  const [menuLoading, setMenuLoading] = useState(false);
-  const [menuError, setMenuError] = useState<string | null>(null);
-  const [togglingItemId, setTogglingItemId] = useState<number | null>(null);
+  const [revenue, setRevenue] = useState<RevenueSummary | null>(null);
+  const [revenueLoading, setRevenueLoading] = useState(false);
+  const [cleanupCandidateCount, setCleanupCandidateCount] = useState<number | null>(null);
+  const [cleanupLoading, setCleanupLoading] = useState(false);
+  const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
 
   const [blockedPhones, setBlockedPhones] = useState<BlockedPhoneEntry[]>([]);
   const [blockedLoading, setBlockedLoading] = useState(false);
@@ -133,35 +79,11 @@ export function AdminDashboard({
   const [blockPhoneInput, setBlockPhoneInput] = useState("");
   const [blockReasonInput, setBlockReasonInput] = useState("");
   const [blockSubmitting, setBlockSubmitting] = useState(false);
-  const [togglingBlockedId, setTogglingBlockedId] = useState<number | null>(
-    null,
-  );
+  const [togglingBlockedId, setTogglingBlockedId] = useState<number | null>(null);
 
   const handleUnauthorized = useCallback(() => {
-    router.push("/admin/login");
-  }, [router]);
-
-  const fetchStoreStatus = useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/store-status", { cache: "no-store" });
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      const data = await parseJsonSafe<{
-        store?: StoreStatusDTO;
-        orderingMode?: OrderingMode | string;
-        statusNote?: string | null;
-      }>(res);
-      if (!res.ok || !data) return;
-
-      const storeObj = data.store ?? data;
-      setOrderingMode(normalizeOrderingMode(storeObj.orderingMode));
-      setStatusNote(storeObj.statusNote ?? "");
-    } catch {
-      // 若尚未提供 GET 端點，保留初始值與手動切換能力
-    }
-  }, [handleUnauthorized]);
+    window.location.href = "/admin/login";
+  }, []);
 
   const fetchOrders = useCallback(async () => {
     setOrdersLoading(true);
@@ -172,19 +94,12 @@ export function AdminDashboard({
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{
-        orders?: AdminOrder[];
-        error?: string;
-      }>(res);
+      const data = (await res.json()) as { orders?: AdminOrder[]; error?: string };
       if (!res.ok) {
-        setOrdersError(
-          data?.error || `無法載入訂單資料（HTTP ${res.status}）。`,
-        );
+        setOrdersError(data.error || "無法載入訂單資料。");
         return;
       }
-      if (data?.orders) {
-        setOrders(data.orders);
-      }
+      setOrders(data.orders ?? []);
     } catch {
       setOrdersError("網路異常，無法載入訂單資料。");
     } finally {
@@ -192,28 +107,27 @@ export function AdminDashboard({
     }
   }, [handleUnauthorized]);
 
-  const fetchMenuStock = useCallback(async () => {
-    setMenuLoading(true);
-    setMenuError(null);
+  const fetchRevenue = useCallback(async () => {
+    setRevenueLoading(true);
     try {
-      const res = await fetch("/api/admin/menu-items", { cache: "no-store" });
-      if (res.status === 401) {
+      const [revRes, cleanupRes] = await Promise.all([
+        fetch("/api/admin/revenue", { cache: "no-store" }),
+        fetch("/api/admin/orders/cleanup", { cache: "no-store" }),
+      ]);
+      if (revRes.status === 401 || cleanupRes.status === 401) {
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{
-        categories?: MenuCategoryStock[];
-        error?: string;
-      }>(res);
-      if (!res.ok) {
-        setMenuError(data?.error || `無法載入菜單庫存（HTTP ${res.status}）。`);
-        return;
+      if (revRes.ok) {
+        const data = (await revRes.json()) as RevenueSummary;
+        setRevenue(data);
       }
-      setMenuCategories(data?.categories ?? []);
-    } catch {
-      setMenuError("網路異常，無法載入菜單庫存。");
+      if (cleanupRes.ok) {
+        const data = (await cleanupRes.json()) as { candidateCount?: number };
+        setCleanupCandidateCount(data.candidateCount ?? 0);
+      }
     } finally {
-      setMenuLoading(false);
+      setRevenueLoading(false);
     }
   }, [handleUnauthorized]);
 
@@ -221,23 +135,17 @@ export function AdminDashboard({
     setBlockedLoading(true);
     setBlockedError(null);
     try {
-      const res = await fetch("/api/admin/blocked-phones", {
-        cache: "no-store",
-      });
+      const res = await fetch("/api/admin/blocked-phones", { cache: "no-store" });
       if (res.status === 401) {
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{
-        phones?: BlockedPhoneEntry[];
-        blockedPhones?: BlockedPhoneEntry[];
-        error?: string;
-      }>(res);
+      const data = (await res.json()) as { phones?: BlockedPhoneEntry[]; error?: string };
       if (!res.ok) {
-        setBlockedError(data?.error || `無法載入黑名單（HTTP ${res.status}）。`);
+        setBlockedError(data.error || "無法載入黑名單。");
         return;
       }
-      setBlockedPhones(data?.phones ?? data?.blockedPhones ?? []);
+      setBlockedPhones(data.phones ?? []);
     } catch {
       setBlockedError("網路異常，無法載入黑名單。");
     } finally {
@@ -249,173 +157,118 @@ export function AdminDashboard({
     let cancelled = false;
 
     async function loadInitial() {
+      await Promise.resolve();
+      if (cancelled) return;
+
+      setOrdersLoading(true);
+      setOrdersError(null);
+      setRevenueLoading(true);
+      setBlockedLoading(true);
+      setBlockedError(null);
+
       try {
-        const statusRes = await fetch("/api/admin/store-status", {
-          cache: "no-store",
-        });
+        const [ordersRes, revRes, cleanupRes, blockedRes] = await Promise.all([
+          fetch("/api/admin/orders", { cache: "no-store" }),
+          fetch("/api/admin/revenue", { cache: "no-store" }),
+          fetch("/api/admin/orders/cleanup", { cache: "no-store" }),
+          fetch("/api/admin/blocked-phones", { cache: "no-store" }),
+        ]);
+
         if (cancelled) return;
-        if (statusRes.status === 401) {
-          router.push("/admin/login");
+
+        if (
+          ordersRes.status === 401 ||
+          revRes.status === 401 ||
+          cleanupRes.status === 401 ||
+          blockedRes.status === 401
+        ) {
+          handleUnauthorized();
           return;
         }
-        if (statusRes.ok) {
-          const statusData = await parseJsonSafe<{
-            store?: StoreStatusDTO;
-            orderingMode?: OrderingMode | string;
-            statusNote?: string | null;
-          }>(statusRes);
-          if (!cancelled && statusData) {
-            const storeObj = statusData.store ?? statusData;
-            setOrderingMode(normalizeOrderingMode(storeObj.orderingMode));
-            setStatusNote(storeObj.statusNote ?? "");
-          }
+
+        const ordersData = (await ordersRes.json()) as {
+          orders?: AdminOrder[];
+          error?: string;
+        };
+        if (ordersRes.ok) {
+          setOrders(ordersData.orders ?? []);
+        } else {
+          setOrdersError(ordersData.error || "無法載入訂單資料。");
+        }
+
+        if (revRes.ok) {
+          const revData = (await revRes.json()) as RevenueSummary;
+          setRevenue(revData);
+        }
+
+        if (cleanupRes.ok) {
+          const cleanupData = (await cleanupRes.json()) as {
+            candidateCount?: number;
+          };
+          setCleanupCandidateCount(cleanupData.candidateCount ?? 0);
+        }
+
+        const blockedData = (await blockedRes.json()) as {
+          phones?: BlockedPhoneEntry[];
+          error?: string;
+        };
+        if (blockedRes.ok) {
+          setBlockedPhones(blockedData.phones ?? []);
+        } else {
+          setBlockedError(blockedData.error || "無法載入黑名單。");
         }
       } catch {
-        // 保留初始值
-      }
-
-      if (initialOrders.length === 0 && !cancelled) {
-        setOrdersLoading(true);
-        try {
-          const ordersRes = await fetch("/api/admin/orders", {
-            cache: "no-store",
-          });
-          if (cancelled) return;
-          if (ordersRes.status === 401) {
-            router.push("/admin/login");
-            return;
-          }
-          const ordersData = await parseJsonSafe<{
-            orders?: AdminOrder[];
-            error?: string;
-          }>(ordersRes);
-          if (!cancelled) {
-            if (!ordersRes.ok) {
-              setOrdersError(
-                ordersData?.error ||
-                  `無法載入訂單資料（HTTP ${ordersRes.status}）。`,
-              );
-            } else if (ordersData?.orders) {
-              setOrders(ordersData.orders);
-            }
-          }
-        } catch {
-          if (!cancelled) setOrdersError("網路異常，無法載入訂單資料。");
-        } finally {
-          if (!cancelled) setOrdersLoading(false);
+        if (!cancelled) {
+          setOrdersError("網路異常，無法載入訂單資料。");
+          setBlockedError("網路異常，無法載入黑名單。");
         }
-      }
-
-      if (!cancelled) {
-        setMenuLoading(true);
-        try {
-          const menuRes = await fetch("/api/admin/menu-items", {
-            cache: "no-store",
-          });
-          if (cancelled) return;
-          if (menuRes.status === 401) {
-            router.push("/admin/login");
-            return;
-          }
-          const menuData = await parseJsonSafe<{
-            categories?: MenuCategoryStock[];
-            error?: string;
-          }>(menuRes);
-          if (!cancelled) {
-            if (!menuRes.ok) {
-              setMenuError(
-                menuData?.error ||
-                  `無法載入菜單庫存（HTTP ${menuRes.status}）。`,
-              );
-            } else {
-              setMenuCategories(menuData?.categories ?? []);
-            }
-          }
-        } catch {
-          if (!cancelled) setMenuError("網路異常，無法載入菜單庫存。");
-        } finally {
-          if (!cancelled) setMenuLoading(false);
-        }
-      }
-
-      if (!cancelled) {
-        setBlockedLoading(true);
-        try {
-          const blockedRes = await fetch("/api/admin/blocked-phones", {
-            cache: "no-store",
-          });
-          if (cancelled) return;
-          if (blockedRes.status === 401) {
-            router.push("/admin/login");
-            return;
-          }
-          const blockedData = await parseJsonSafe<{
-            phones?: BlockedPhoneEntry[];
-            blockedPhones?: BlockedPhoneEntry[];
-            error?: string;
-          }>(blockedRes);
-          if (!cancelled) {
-            if (!blockedRes.ok) {
-              setBlockedError(
-                blockedData?.error ||
-                  `無法載入黑名單（HTTP ${blockedRes.status}）。`,
-              );
-            } else {
-              setBlockedPhones(
-                blockedData?.phones ?? blockedData?.blockedPhones ?? [],
-              );
-            }
-          }
-        } catch {
-          if (!cancelled) setBlockedError("網路異常，無法載入黑名單。");
-        } finally {
-          if (!cancelled) setBlockedLoading(false);
+      } finally {
+        if (!cancelled) {
+          setOrdersLoading(false);
+          setRevenueLoading(false);
+          setBlockedLoading(false);
         }
       }
     }
 
     void loadInitial();
+
     return () => {
       cancelled = true;
     };
-  }, [initialOrders.length, router]);
+  }, [handleUnauthorized]);
 
-  async function handleSaveStoreStatus(nextMode: OrderingMode) {
-    setStoreStatusMsg(null);
-    setStoreStatusError(null);
-    setSavingStoreStatus(true);
+  async function handleCleanupOldOrders() {
+    const confirmed = window.confirm(
+      `確定要清理 30 天前已結案或已取消的訂單嗎？目前符合條件約 ${cleanupCandidateCount ?? 0} 筆。`,
+    );
+    if (!confirmed) return;
+
+    setCleanupLoading(true);
+    setCleanupMessage(null);
     try {
-      const res = await fetch("/api/admin/store-status", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderingMode: nextMode,
-          statusNote: statusNote.trim() || null,
-        }),
-      });
+      const res = await fetch("/api/admin/orders/cleanup", { method: "POST" });
       if (res.status === 401) {
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{
-        store?: StoreStatusDTO;
+      const data = (await res.json()) as {
+        deletedOrders?: number;
+        deletedItems?: number;
         error?: string;
-      }>(res);
+      };
       if (!res.ok) {
-        setStoreStatusError(
-          data?.error || `更新營業狀態失敗（HTTP ${res.status}）。`,
-        );
+        setCleanupMessage(data.error ?? "清理失敗。");
         return;
       }
-      setOrderingMode(
-        normalizeOrderingMode(data?.store?.orderingMode ?? nextMode),
+      setCleanupMessage(
+        `已清理 ${data.deletedOrders ?? 0} 筆舊訂單（明細 ${data.deletedItems ?? 0} 筆）。`,
       );
-      setStatusNote(data?.store?.statusNote ?? statusNote.trim());
-      setStoreStatusMsg("已更新營業狀態");
+      await Promise.all([fetchOrders(), fetchRevenue()]);
     } catch {
-      setStoreStatusError("網路異常，更新營業狀態失敗。");
+      setCleanupMessage("網路異常，清理失敗。");
     } finally {
-      setSavingStoreStatus(false);
+      setCleanupLoading(false);
     }
   }
 
@@ -423,23 +276,21 @@ export function AdminDashboard({
     setOrdersError(null);
     setUpdatingOrderId(orderId);
     try {
-      const res = await fetch(`/api/admin/orders/${orderId}/status`, {
+      const res = await fetch("/api/admin/orders", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ id: orderId, status }),
       });
       if (res.status === 401) {
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{ error?: string }>(res);
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setOrdersError(
-          data?.error || `更新訂單狀態失敗（HTTP ${res.status}）。`,
-        );
+        setOrdersError(data.error || "更新訂單狀態失敗。");
         return;
       }
-      await fetchOrders();
+      await Promise.all([fetchOrders(), fetchRevenue()]);
     } catch {
       setOrdersError("網路異常，更新訂單狀態失敗。");
     } finally {
@@ -447,16 +298,15 @@ export function AdminDashboard({
     }
   }
 
-  async function handleMarkNoShow(order: AdminOrder) {
+  async function handleMarkNoShow(phone: string, orderId: number) {
     setBlockedError(null);
-    setMarkingNoShowOrderId(order.id);
     try {
       const res = await fetch("/api/admin/blocked-phones", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          phone: order.customerPhone,
-          reason: `訂單 #${order.id} 棄單／未取餐`,
+          phone,
+          reason: `訂單 #${orderId} 棄單／未取餐`,
           incrementNoShow: true,
           activateThreshold: 2,
         }),
@@ -465,52 +315,14 @@ export function AdminDashboard({
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{ error?: string; message?: string }>(
-        res,
-      );
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setBlockedError(data?.error || `記錄棄單失敗（HTTP ${res.status}）。`);
+        setBlockedError(data.error || "記錄棄單失敗。");
         return;
       }
       await fetchBlockedPhones();
     } catch {
       setBlockedError("網路異常，記錄棄單失敗。");
-    } finally {
-      setMarkingNoShowOrderId(null);
-    }
-  }
-
-  async function handleToggleMenuItem(item: MenuItemStock) {
-    setMenuError(null);
-    setTogglingItemId(item.id);
-    try {
-      const res = await fetch("/api/admin/menu-items", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: item.id,
-          isAvailable: !item.isAvailable,
-        }),
-      });
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      const data = await parseJsonSafe<{
-        item?: MenuItemStock;
-        error?: string;
-      }>(res);
-      if (!res.ok) {
-        setMenuError(
-          data?.error || `更新庫存狀態失敗（HTTP ${res.status}）。`,
-        );
-        return;
-      }
-      await fetchMenuStock();
-    } catch {
-      setMenuError("網路異常，更新庫存狀態失敗。");
-    } finally {
-      setTogglingItemId(null);
     }
   }
 
@@ -531,11 +343,9 @@ export function AdminDashboard({
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{ error?: string }>(res);
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setBlockedError(
-          data?.error || `加入黑名單失敗（HTTP ${res.status}）。`,
-        );
+        setBlockedError(data.error || "加入黑名單失敗。");
         return;
       }
       setBlockPhoneInput("");
@@ -564,11 +374,9 @@ export function AdminDashboard({
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{ error?: string }>(res);
+      const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setBlockedError(
-          data?.error || `更新封鎖狀態失敗（HTTP ${res.status}）。`,
-        );
+        setBlockedError(data.error || "更新封鎖狀態失敗。");
         return;
       }
       await fetchBlockedPhones();
@@ -578,13 +386,6 @@ export function AdminDashboard({
       setTogglingBlockedId(null);
     }
   }
-
-  const modeBadgeText =
-    orderingMode === "OPEN"
-      ? "營業中"
-      : orderingMode === "PAUSED"
-        ? "暫不接單"
-        : "休息中";
 
   return (
     <div className="min-h-screen bg-paper px-4 py-8 text-ink sm:px-6">
@@ -604,9 +405,8 @@ export function AdminDashboard({
               variant="outline"
               size="sm"
               onClick={() => {
-                void fetchStoreStatus();
                 void fetchOrders();
-                void fetchMenuStock();
+                void fetchRevenue();
                 void fetchBlockedPhones();
               }}
             >
@@ -615,85 +415,89 @@ export function AdminDashboard({
           </div>
         </header>
 
-        {usingDefaultPasscode && (
-          <div className="rounded-sm border border-amber-400/70 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-            目前仍使用預設後台通關碼，建議於部署環境設定自訂的{" "}
-            <code className="font-mono">ADMIN_PASSCODE</code>。
-          </div>
-        )}
-
-        {/* 營業狀態操控區塊 */}
+        {/* 營業額總覽與 30 天訂單清理 */}
         <section>
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs tracking-[0.2em] text-ink-muted">
-                    STORE STATUS
+                    REVENUE &amp; RETENTION
                   </p>
                   <h2 className="font-serif-title mt-1 text-xl font-bold tracking-[0.06em]">
-                    營業狀態操控
+                    營業額總覽與 30 天訂單清理
                   </h2>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded-sm px-2.5 py-1 text-xs font-medium ${
-                      orderingMode === "OPEN"
-                        ? "bg-emerald-700 text-white"
-                        : "bg-seal text-white"
-                    }`}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={revenueLoading}
+                    onClick={() => void fetchRevenue()}
                   >
-                    目前：{modeBadgeText}
-                  </span>
-                  {storeStatusMsg && (
-                    <span className="text-xs text-ink-muted">
-                      {storeStatusMsg}
-                    </span>
-                  )}
+                    {revenueLoading ? "更新中..." : "重新整理"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="seal"
+                    size="sm"
+                    disabled={cleanupLoading}
+                    onClick={() => void handleCleanupOldOrders()}
+                  >
+                    {cleanupLoading
+                      ? "清理中..."
+                      : `清理 30 天前舊單${cleanupCandidateCount !== null ? ` (${cleanupCandidateCount})` : ""}`}
+                  </Button>
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={orderingMode === "OPEN" ? "seal" : "outline"}
-                  disabled={savingStoreStatus}
-                  onClick={() => void handleSaveStoreStatus("OPEN")}
-                >
-                  營業中
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={orderingMode === "PAUSED" ? "seal" : "outline"}
-                  disabled={savingStoreStatus}
-                  onClick={() => void handleSaveStoreStatus("PAUSED")}
-                >
-                  暫不接單
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={orderingMode === "CLOSED" ? "seal" : "outline"}
-                  disabled={savingStoreStatus}
-                  onClick={() => void handleSaveStoreStatus("CLOSED")}
-                >
-                  休息中
-                </Button>
-                <Input
-                  value={statusNote}
-                  onChange={(e) => setStatusNote(e.target.value)}
-                  placeholder="公告原因（例：晚餐已售完）"
-                  className="w-64"
-                />
-              </div>
-              {storeStatusError && (
-                <p className="rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-sm text-seal">
-                  {storeStatusError}
+
+            <CardContent className="space-y-4">
+              {cleanupMessage && (
+                <p className="rounded-sm border border-line bg-paper-deep px-3 py-2 text-sm text-ink">
+                  {cleanupMessage}
                 </p>
               )}
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-sm border border-line bg-paper-deep/60 p-4">
+                  <p className="text-xs text-ink-muted">今日有效營業額</p>
+                  <p className="mt-1 text-xl font-bold tabular-nums text-seal">
+                    NT${revenue?.revenueToday ?? 0}
+                  </p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {revenue?.orderCountToday ?? 0} 筆訂單
+                  </p>
+                </div>
+                <div className="rounded-sm border border-line bg-paper-deep/60 p-4">
+                  <p className="text-xs text-ink-muted">近 7 天有效營業額</p>
+                  <p className="mt-1 text-xl font-bold tabular-nums text-ink">
+                    NT${revenue?.revenue7d ?? 0}
+                  </p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    {revenue?.orderCount7d ?? 0} 筆訂單
+                  </p>
+                </div>
+                <div className="rounded-sm border border-line bg-paper-deep/60 p-4">
+                  <p className="text-xs text-ink-muted">近 30 天有效營業額</p>
+                  <p className="mt-1 text-xl font-bold tabular-nums text-ink">
+                    NT${revenue?.revenue30d ?? 0}
+                  </p>
+                  <p className="mt-1 text-xs text-ink-muted">
+                    均單 NT${revenue?.avgOrderValue30d ?? 0}（取消 {revenue?.cancelledCount30d ?? 0} 單）
+                  </p>
+                </div>
+                <div className="rounded-sm border border-line bg-paper-deep/60 p-4">
+                  <p className="text-xs text-ink-muted">近 30 天自取 / 外送</p>
+                  <p className="mt-1 text-sm font-semibold tabular-nums text-ink">
+                    自取 NT${revenue?.pickupRevenue30d ?? 0}
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-ink">
+                    外送 NT${revenue?.deliveryRevenue30d ?? 0}
+                  </p>
+                </div>
+              </div>
             </CardContent>
           </Card>
         </section>
@@ -704,9 +508,7 @@ export function AdminDashboard({
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs tracking-[0.2em] text-ink-muted">
-                    ORDERS
-                  </p>
+                  <p className="text-xs tracking-[0.2em] text-ink-muted">ORDERS</p>
                   <h2 className="font-serif-title mt-1 text-xl font-bold tracking-[0.06em]">
                     即時訂單管理
                   </h2>
@@ -731,9 +533,7 @@ export function AdminDashboard({
               )}
 
               {ordersLoading && orders.length === 0 ? (
-                <p className="py-6 text-center text-sm text-ink-muted">
-                  載入訂單中...
-                </p>
+                <p className="py-6 text-center text-sm text-ink-muted">載入訂單中...</p>
               ) : orders.length === 0 ? (
                 <p className="py-6 text-center text-sm text-ink-muted">
                   目前尚無訂單紀錄。
@@ -747,23 +547,19 @@ export function AdminDashboard({
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold tabular-nums">
-                            #{order.id}
-                          </span>
+                          <span className="font-bold tabular-nums">#{order.id}</span>
                           <span className="rounded-sm bg-ink px-2 py-0.5 text-xs text-paper">
                             {order.type === "DELIVERY" ? "外送" : "自取"}
                           </span>
                           <span className="rounded-sm border border-line bg-paper px-2 py-0.5 text-xs">
                             {ORDER_STATUS_LABELS[order.status] ?? order.status}
                           </span>
-                          <span className="font-medium">
-                            {order.customerName}
-                          </span>
+                          <span className="font-medium">{order.customerName}</span>
                           <span className="tabular-nums text-ink-muted">
                             {order.customerPhone}
                           </span>
                         </div>
-                        <span className="font-semibold text-seal tabular-nums">
+                        <span className="font-semibold tabular-nums text-seal">
                           NT${order.totalAmount}
                         </span>
                       </div>
@@ -791,26 +587,10 @@ export function AdminDashboard({
                           size="sm"
                           disabled={updatingOrderId === order.id}
                           onClick={() =>
-                            void handleUpdateOrderStatus(order.id, "PREPARING")
+                            void handleUpdateOrderStatus(order.id, "CONFIRMED")
                           }
                         >
-                          開始製作
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={updatingOrderId === order.id}
-                          onClick={() =>
-                            void handleUpdateOrderStatus(
-                              order.id,
-                              order.type === "DELIVERY"
-                                ? "OUT_FOR_DELIVERY"
-                                : "READY",
-                            )
-                          }
-                        >
-                          {order.type === "DELIVERY" ? "外送中" : "可取餐"}
+                          接單
                         </Button>
                         <Button
                           type="button"
@@ -838,107 +618,16 @@ export function AdminDashboard({
                           type="button"
                           variant="seal"
                           size="sm"
-                          disabled={markingNoShowOrderId === order.id}
-                          onClick={() => void handleMarkNoShow(order)}
+                          onClick={() =>
+                            void handleMarkNoShow(order.customerPhone, order.id)
+                          }
                         >
-                          {markingNoShowOrderId === order.id
-                            ? "記錄中..."
-                            : "記棄單一次"}
+                          記棄單一次
                         </Button>
                       </div>
                     </div>
                   ))}
                 </div>
-              )}
-            </CardContent>
-          </Card>
-        </section>
-
-        {/* 庫存管理區塊（今日已售完 / 恢復供應） */}
-        <section>
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs tracking-[0.2em] text-ink-muted">
-                    INVENTORY
-                  </p>
-                  <h2 className="font-serif-title mt-1 text-xl font-bold tracking-[0.06em]">
-                    品項庫存管理（今日已售完）
-                  </h2>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={menuLoading}
-                  onClick={() => void fetchMenuStock()}
-                >
-                  {menuLoading ? "更新中..." : "重新整理庫存"}
-                </Button>
-              </div>
-            </CardHeader>
-
-            <CardContent className="space-y-5">
-              {menuError && (
-                <p className="rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-sm text-seal">
-                  {menuError}
-                </p>
-              )}
-
-              {menuLoading && menuCategories.length === 0 ? (
-                <p className="py-6 text-center text-sm text-ink-muted">
-                  載入品項庫存中...
-                </p>
-              ) : menuCategories.length === 0 ? (
-                <p className="py-6 text-center text-sm text-ink-muted">
-                  目前尚無品項資料。
-                </p>
-              ) : (
-                menuCategories.map((cat) => (
-                  <div key={cat.id} className="space-y-2">
-                    <h3 className="border-b border-line pb-1 text-sm font-semibold text-ink">
-                      {cat.name}
-                    </h3>
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                      {cat.items.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-center justify-between gap-2 rounded-sm border border-line bg-paper-deep/40 px-3 py-2.5 text-sm"
-                        >
-                          <div className="min-w-0">
-                            <p
-                              className={`truncate font-medium ${
-                                item.isAvailable
-                                  ? "text-ink"
-                                  : "text-ink-muted line-through"
-                              }`}
-                            >
-                              {item.name}
-                            </p>
-                            <p className="text-xs text-ink-muted tabular-nums">
-                              NT${item.price} ·{" "}
-                              {item.isAvailable ? "供應中" : "今日已售完"}
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={item.isAvailable ? "outline" : "seal"}
-                            disabled={togglingItemId === item.id}
-                            onClick={() => void handleToggleMenuItem(item)}
-                          >
-                            {togglingItemId === item.id
-                              ? "更新中..."
-                              : item.isAvailable
-                                ? "設為售完"
-                                : "恢復供應"}
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))
               )}
             </CardContent>
           </Card>
