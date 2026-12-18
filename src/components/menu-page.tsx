@@ -4,16 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import {
   getCartCount,
   getCartSubtotal,
   useCartStore,
 } from "@/store/cart-store";
-import {
-  formatBusinessHoursSummary,
-  getBusinessStatus,
-} from "@/lib/business-hours";
+import { getBusinessHoursStatus } from "@/lib/business-hours";
 import { formatPrice } from "@/lib/pricing";
 
 const DELIVERY_MIN_SUBTOTAL = 300;
@@ -24,7 +21,9 @@ type MenuItemDTO = {
   name: string;
   price: number;
   isAvailable: boolean;
-  categoryId: number;
+  categoryId?: number;
+  description?: string | null;
+  imageUrl?: string | null;
 };
 
 type CategoryDTO = {
@@ -166,10 +165,10 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const remainingForDelivery = Math.max(0, DELIVERY_MIN_SUBTOTAL - subtotal);
 
   const businessStatus = useMemo(
-    () => getBusinessStatus(now ?? new Date()),
+    () => getBusinessHoursStatus(now ?? new Date()),
     [now],
   );
-  const hoursSummary = useMemo(() => formatBusinessHoursSummary(), []);
+  const hoursSummary = store.businessHours;
 
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -634,12 +633,18 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                       required
                     />
                   )}
-                  <Textarea
-                    label="備註（選填）"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="例如：不要辣、餐具兩份"
-                  />
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-ink">
+                      備註（選填）
+                    </label>
+                    <textarea
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="例如：不要辣、餐具兩份"
+                      rows={3}
+                      className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-muted/60 focus:border-seal"
+                    />
+                  </div>
                   <Input
                     label="LINE User ID（可選，LIFF/測試用）"
                     value={lineUserId ?? ""}
