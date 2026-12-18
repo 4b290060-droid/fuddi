@@ -105,16 +105,14 @@ async function main() {
   const config = await prisma.storeConfig.create({ data: STORE_CONFIG });
   let totalItems = 0;
 
-  for (const cat of MENU_CATEGORIES) {
+ for (const cat of MENU_CATEGORIES) {
     const created = await prisma.category.create({
       data: {
         name: cat.name,
-        sortOrder: cat.sortOrder,
         items: {
-          create: cat.items.map((item, idx) => ({
+          create: cat.items.map((item) => ({
             name: item.name,
             price: item.price,
-            sortOrder: idx + 1,
             isAvailable: true,
           })),
         },
@@ -122,7 +120,7 @@ async function main() {
       include: { items: true },
     });
     totalItems += created.items.length;
-    console.log(`- [${created.sortOrder}] ${created.name}: ${created.items.length} items`);
+    console.log(`- ${created.name}: ${created.items.length} items`);
   }
 
   console.log("Seed completed (idempotent).");
