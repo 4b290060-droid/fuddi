@@ -86,6 +86,18 @@ export async function POST(request: Request) {
     return badRequest("自取訂單請填寫預計取餐時間。");
   }
 
+  const blockedPhone = await prisma.blockedPhone.findUnique({
+    where: { phone: normalizedPhone },
+    select: { id: true, isActive: true },
+  });
+
+  if (blockedPhone?.isActive) {
+    return NextResponse.json(
+      { error: "此電話因多次未取餐已暫停線上訂餐，如需協助請直接來電。" },
+      { status: 403 },
+    );
+  }
+
   const clientIp = getClientIp(request);
   const now = Date.now();
   if (!checkRateLimit(`ip:${clientIp}`, now) || !checkRateLimit(`phone:${normalizedPhone}`, now)) {
@@ -131,6 +143,7 @@ export async function POST(request: Request) {
     };
   });
 
+  // Server-side recalculation (do not trust client totals, including body.totalAmount)
   const totals = calculateOrderTotals(
     orderItemsData.map((i) => ({ price: i.price, quantity: i.quantity })),
     type,
