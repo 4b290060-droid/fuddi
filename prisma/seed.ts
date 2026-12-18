@@ -1,15 +1,13 @@
 import { PrismaClient } from "@prisma/client";
 
-const prisma = new PrismaClient();
-
 const STORE_CONFIG = {
   name: "富地食堂 Foodie",
   address: "雲林縣北港鎮好收里 31 號",
   phone: "0978-721-623 / 0960-015-868",
   hoursText: "每天 10:00–14:00 / 16:30–19:00（三、六晚上休息）",
+  businessHours: "每天 10:00–14:00 / 16:30–19:00（三、六晚上休息）",
   deliveryFee: 60,
 };
-
 const MENU_CATEGORIES = [
   {
     name: "丼飯",
