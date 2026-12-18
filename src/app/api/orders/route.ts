@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { calculateOrderTotals, DEFAULT_DELIVERY_FEE } from "@/lib/pricing";
+import { calculateOrderTotals } from "@/lib/pricing";
 import { buildOrderCreatedNotification, formatOrderSummary } from "@/lib/order-summary";
 import type { OrderType } from "@prisma/client";
+
+const DELIVERY_MIN_SUBTOTAL = 300;
+const DELIVERY_FEE = 0;
 
 type CreateOrderBody = {
   type?: OrderType;
@@ -46,9 +49,6 @@ export async function POST(request: Request) {
   if (type === "DELIVERY" && !deliveryAddress) return badRequest("外送訂單請填寫外送地址。");
   if (type === "PICKUP" && !pickupTime) return badRequest("自取訂單請填寫預計取餐時間。");
 
-  // Keep ordering flexible for testing/manual reservation even outside business hours.
-  // Frontend shows business-hours reminders, but API does not hard-block by time.
-
   const rawItems = Array.isArray(body.items) ? body.items : [];
   if (rawItems.length === 0) return badRequest("購物車是空的，請先選擇餐點。");
 
@@ -67,13 +67,10 @@ export async function POST(request: Request) {
   }
 
   const menuItemIds = [...new Set(normalizedItems.map((i) => i.menuItemId))];
-  const [menuItems, storeConfig] = await Promise.all([
-    prisma.menuItem.findMany({
-      where: { id: { in: menuItemIds }, isAvailable: true },
-      select: { id: true, name: true, price: true },
-    }),
-    prisma.storeConfig.findUnique({ where: { id: 1 }, select: { deliveryFee: true } }),
-  ]);
+  const menuItems = await prisma.menuItem.findMany({
+    where: { id: { in: menuItemIds }, isAvailable: true },
+    select: { id: true, name: true, price: true },
+  });
 
   if (menuItems.length !== menuItemIds.length) {
     return badRequest("部分餐點不存在或目前未上架，請重新整理菜單後再試。");
@@ -95,8 +92,12 @@ export async function POST(request: Request) {
   const totals = calculateOrderTotals(
     orderItemsData.map((i) => ({ price: i.price, quantity: i.quantity })),
     type,
-    storeConfig?.deliveryFee ?? DEFAULT_DELIVERY_FEE,
+    DELIVERY_FEE,
   );
+
+  if (type === "DELIVERY" && totals.subtotal < DELIVERY_MIN_SUBTOTAL) {
+    return badRequest(`北港鎮外送需滿 NT$${DELIVERY_MIN_SUBTOTAL}（目前小計 NT$${totals.subtotal}）。`);
+  }
 
   const order = await prisma.order.create({
     data: {
@@ -108,8 +109,8 @@ export async function POST(request: Request) {
       pickupTime: type === "PICKUP" ? pickupTime : null,
       note: note || null,
       subtotal: totals.subtotal,
-      deliveryFee: totals.deliveryFee,
-      totalAmount: totals.totalAmount,
+      deliveryFee: 0,
+      totalAmount: totals.subtotal,
       lineUserId: lineUserId || null,
       items: { create: orderItemsData },
     },
