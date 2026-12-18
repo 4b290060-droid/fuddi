@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { AdminDashboard } from "@/components/admin-dashboard";
-import { isAdminAuthenticatedFromCookies, isUsingDefaultAdminPasscode } from "@/lib/admin-auth";
+import { isAdminAuthenticatedFromCookies} from "@/lib/admin-auth";
 
 // cacheComponents is enabled; this route reads runtime data (cookies/db) so opt into blocking render.
 export const instant = false;
@@ -25,14 +25,13 @@ export default async function AdminPage() {
   ]);
 
   return (
-    <AdminDashboard
-      initialOrders={orders.map((o) => ({
-        ...o,
-        createdAt: o.createdAt.toISOString(),
-        updatedAt: o.updatedAt.toISOString(),
-      }))}
-      initialCategories={categories}
-      usingDefaultPasscode={isUsingDefaultAdminPasscode()}
-    />
+   <AdminDashboard
+        initialOrders={orders.map((o) => ({
+          ...o,
+          createdAt: o.createdAt.toISOString(),
+          updatedAt: o.updatedAt.toISOString(),
+        }))}
+        initialCategories={categories}
+      />
   );
 }
