@@ -249,22 +249,29 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     <div className="min-h-screen bg-paper text-ink">
       <header className="border-b border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
-          <div>
-            <p className="text-xs tracking-[0.22em] text-ink-muted">
-              BEIGANG · MENU &amp; ORDER
-            </p>
-            <h1 className="font-serif-title mt-1 text-2xl font-bold tracking-[0.08em] sm:text-3xl">
-              {store.name}
-            </h1>
-            <p className="mt-1 text-xs text-ink-muted">
-              {store.address} · {store.phone}
-            </p>
-            <p className="mt-1 text-xs text-ink-muted">
-              {hoursSummary} ·{" "}
-              <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>
-                {businessStatus.label}
-              </span>
-            </p>
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/logo.png"
+              alt={store.name}
+              className="h-14 w-14 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+            />
+            <div>
+              <p className="text-xs tracking-[0.22em] text-ink-muted">
+                BEIGANG · MENU &amp; ORDER
+              </p>
+              <h1 className="font-serif-title mt-1 text-2xl font-bold tracking-[0.08em] sm:text-3xl">
+                {store.name}
+              </h1>
+              <p className="mt-1 text-xs text-ink-muted">
+                {store.address} · {store.phone}
+              </p>
+              <p className="mt-1 text-xs text-ink-muted">
+                {hoursSummary} ·{" "}
+                <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>
+                  {businessStatus.label}
+                </span>
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
@@ -418,11 +425,20 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     return (
                       <Card key={item.id} className="flex flex-col justify-between">
                         <CardContent className="flex items-center justify-between gap-3 py-4">
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-ink">{item.name}</p>
-                            <p className="mt-1 text-sm font-semibold text-seal">
-                              {formatPrice(item.price)}
-                            </p>
+                          <div className="flex min-w-0 items-center gap-3">
+                            {item.imageUrl && (
+                              <img
+                                src={item.imageUrl}
+                                alt={item.name}
+                                className="h-16 w-16 shrink-0 rounded-sm border border-line bg-paper-deep object-cover"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-ink">{item.name}</p>
+                              <p className="mt-1 text-sm font-semibold text-seal">
+                                {formatPrice(item.price)}
+                              </p>
+                            </div>
                           </div>
 
                           {!item.isAvailable ? (
@@ -503,11 +519,18 @@ export function MenuPage({ store, categories }: MenuPageProps) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-line px-5 py-4">
-              <div>
-                <p className="text-xs tracking-[0.2em] text-ink-muted">YOUR ORDER</p>
-                <h2 className="font-serif-title mt-0.5 text-xl font-bold">
-                  購物車 / 結帳
-                </h2>
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/logo.png"
+                  alt={store.name}
+                  className="h-9 w-9 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+                />
+                <div>
+                  <p className="text-xs tracking-[0.2em] text-ink-muted">YOUR ORDER</p>
+                  <h2 className="font-serif-title mt-0.5 text-xl font-bold">
+                    購物車 / 結帳
+                  </h2>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <span className="rounded-sm bg-paper-deep px-2.5 py-1 text-xs text-ink-muted">
