@@ -11,6 +11,7 @@ const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
   咖哩蛋包飯: "/images/curry-omurice.jpg",
   單點肉品: "/images/sides.jpg",
   點心炸物: "/images/sides.jpg",
+  "單點肉品 / 點心炸物": "/images/sides.jpg",
 };
 
 export default async function HomePage() {
@@ -49,8 +50,11 @@ export default async function HomePage() {
   };
 
   const categoryDTOs = categories.map((category) => {
+    const normalizedName = category.name.trim();
     const fallbackImage =
-      CATEGORY_FALLBACK_IMAGES[category.name] ?? "/logo.png";
+      CATEGORY_FALLBACK_IMAGES[category.name] ??
+      CATEGORY_FALLBACK_IMAGES[normalizedName] ??
+      "/logo.png";
     const categoryItems = itemsByCategory.get(category.id) ?? [];
 
     return {
@@ -61,7 +65,7 @@ export default async function HomePage() {
         name: item.name,
         description: item.description,
         price: item.price,
-        imageUrl: item.imageUrl || fallbackImage,
+        imageUrl: item.imageUrl?.trim() || fallbackImage,
         isAvailable: item.isAvailable,
         categoryId: item.categoryId,
       })),
