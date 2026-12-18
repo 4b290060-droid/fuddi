@@ -1,55 +1,72 @@
 import { prisma } from "@/lib/prisma";
+import { normalizeDeliveryFee } from "@/lib/pricing";
 import { MenuPage } from "@/components/menu-page";
-import { DEFAULT_DELIVERY_FEE } from "@/lib/pricing";
 
-// cacheComponents is enabled; this route reads runtime data (cookies/db) so opt into blocking render.
-export const instant = false;
+export const dynamic = "force-dynamic";
 
+const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
+  丼飯: "/images/donburi.jpg",
+  咖哩飯: "/images/curry.jpg",
+  蛋包飯: "/images/omurice.jpg",
+  咖哩蛋包飯: "/images/curry-omurice.jpg",
+  單點肉品: "/images/sides.jpg",
+  點心炸物: "/images/sides.jpg",
+};
 
-export default async function Home() {
-  const [store, categories] = await Promise.all([
+export default async function HomePage() {
+  const [store, categories, menuItems] = await Promise.all([
     prisma.storeConfig.findUnique({ where: { id: 1 } }),
     prisma.category.findMany({
-      orderBy: { sortOrder: "asc" },
-      include: {
-        items: {
-          orderBy: [{ isAvailable: "desc" }, { id: "asc" }],
-        },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    }),
+    prisma.menuItem.findMany({
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        price: true,
+        imageUrl: true,
+        isAvailable: true,
+        categoryId: true,
       },
     }),
   ]);
 
-  return (
-    <MenuPage
-      store={
-        store
-          ? {
-              name: store.name,
-              address: store.address,
-              phone: store.phone,
-              businessHours: store.businessHours,
-              deliveryFee: store.deliveryFee ?? DEFAULT_DELIVERY_FEE,
-            }
-          : {
-              name: "富地食堂 Foodie",
-              address: "雲林縣北港鎮好收里 31 號",
-              phone: "0978-721-623 / 0960-015-868",
-              businessHours: "每天 10:00–14:00 / 16:30–19:00（三、六晚上休息）",
-              deliveryFee: DEFAULT_DELIVERY_FEE,
-            }
-      }
-      categories={categories.map((c) => ({
-        id: c.id,
-        name: c.name,
-        items: c.items.map((item) => ({
-          id: item.id,
-          name: item.name,
-          description: item.description,
-          price: item.price,
-          imageUrl: item.imageUrl,
-          isAvailable: item.isAvailable,
-        })),
-      }))}
-    />
-  );
+  const itemsByCategory = new Map<number, typeof menuItems>();
+  for (const item of menuItems) {
+    const list = itemsByCategory.get(item.categoryId) ?? [];
+    list.push(item);
+    itemsByCategory.set(item.categoryId, list);
+  }
+
+  const storeDTO = {
+    name: store?.name ?? "富地食堂",
+    address: store?.address ?? "雲林縣北港鎮",
+    phone: store?.phone ?? "",
+    businessHours: store?.businessHours ?? "11:00–14:00, 17:00–20:30",
+    deliveryFee: normalizeDeliveryFee(store?.deliveryFee),
+  };
+
+  const categoryDTOs = categories.map((category) => {
+    const fallbackImage =
+      CATEGORY_FALLBACK_IMAGES[category.name] ?? "/logo.png";
+    const categoryItems = itemsByCategory.get(category.id) ?? [];
+
+    return {
+      id: category.id,
+      name: category.name,
+      items: categoryItems.map((item) => ({
+        id: item.id,
+        name: item.name,
+        description: item.description,
+        price: item.price,
+        imageUrl: item.imageUrl || fallbackImage,
+        isAvailable: item.isAvailable,
+        categoryId: item.categoryId,
+      })),
+    };
+  });
+
+  return <MenuPage store={storeDTO} categories={categoryDTOs} />;
 }
