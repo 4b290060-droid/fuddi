@@ -3,29 +3,24 @@ import { PrismaClient } from "@prisma/client";
 const prisma = new PrismaClient();
 
 const STORE_CONFIG = {
-  id: 1,
   name: "富地食堂 Foodie",
   address: "雲林縣北港鎮好收里 31 號",
   phone: "0978-721-623 / 0960-015-868",
-  businessHours: "每天 10:00–14:00 / 16:30–19:00（三、六晚上休息）",
+  hoursText: "每天 10:00–14:00 / 16:30–19:00（三、六晚上休息）",
   deliveryFee: 60,
 };
 
-const CATEGORIES: Array<{
-  name: string;
-  sortOrder: number;
-  items: Array<{ name: string; price: number }>;
-}> = [
+const MENU_CATEGORIES = [
   {
     name: "丼飯",
     sortOrder: 1,
     items: [
       { name: "里肌丼飯", price: 110 },
-      { name: "培根豬丼飯", price: 110 },
-      { name: "鹽烤豬丼飯", price: 110 },
-      { name: "沙茶豬丼飯", price: 120 },
-      { name: "燒肉丼飯", price: 120 },
-      { name: "雞腿肉丼飯", price: 150 },
+      { name: "炸豬排丼飯", price: 110 },
+      { name: "炸雞排丼飯", price: 110 },
+      { name: "唐揚雞丼飯", price: 120 },
+      { name: "牛肉丼飯", price: 120 },
+      { name: "雞腿排丼飯", price: 150 },
     ],
   },
   {
@@ -33,55 +28,55 @@ const CATEGORIES: Array<{
     sortOrder: 2,
     items: [
       { name: "里肌咖哩飯", price: 110 },
-      { name: "培根豬咖哩飯", price: 110 },
-      { name: "鹽烤豬咖哩飯", price: 110 },
-      { name: "沙茶豬咖哩飯", price: 120 },
-      { name: "燒肉咖哩飯", price: 120 },
-      { name: "雞腿肉咖哩飯", price: 150 },
+      { name: "炸豬排咖哩飯", price: 110 },
+      { name: "炸雞排咖哩飯", price: 110 },
+      { name: "唐揚雞咖哩飯", price: 120 },
+      { name: "牛肉咖哩飯", price: 120 },
+      { name: "雞腿排咖哩飯", price: 150 },
     ],
   },
   {
     name: "蛋包飯",
     sortOrder: 3,
     items: [
-      { name: "蛋包飯(素食)", price: 60 },
+      { name: "蛋包飯 (無肉)", price: 60 },
       { name: "里肌蛋包飯", price: 110 },
-      { name: "培根豬蛋包飯", price: 110 },
-      { name: "鹽烤豬蛋包飯", price: 110 },
-      { name: "沙茶豬蛋包飯", price: 120 },
-      { name: "燒肉蛋包飯", price: 120 },
-      { name: "雞腿肉蛋包飯", price: 150 },
+      { name: "炸豬排蛋包飯", price: 110 },
+      { name: "炸雞排蛋包飯", price: 110 },
+      { name: "唐揚雞蛋包飯", price: 120 },
+      { name: "牛肉蛋包飯", price: 120 },
+      { name: "雞腿排蛋包飯", price: 150 },
     ],
   },
   {
     name: "咖哩蛋包飯",
     sortOrder: 4,
     items: [
-      { name: "咖哩蛋包飯(素食)", price: 80 },
+      { name: "咖哩蛋包飯 (無肉)", price: 80 },
       { name: "里肌咖哩蛋包飯", price: 130 },
-      { name: "培根豬咖哩蛋包飯", price: 130 },
-      { name: "鹽烤豬咖哩蛋包飯", price: 130 },
-      { name: "沙茶豬咖哩蛋包飯", price: 140 },
-      { name: "燒肉咖哩蛋包飯", price: 140 },
-      { name: "雞腿肉咖哩蛋包飯", price: 170 },
+      { name: "炸豬排咖哩蛋包飯", price: 130 },
+      { name: "炸雞排咖哩蛋包飯", price: 130 },
+      { name: "唐揚雞咖哩蛋包飯", price: 140 },
+      { name: "牛肉咖哩蛋包飯", price: 140 },
+      { name: "雞腿排咖哩蛋包飯", price: 170 },
     ],
   },
   {
     name: "單點肉品 / 點心炸物",
     sortOrder: 5,
     items: [
-      { name: "燒豬肉", price: 50 },
-      { name: "鹽烤肉", price: 50 },
-      { name: "沙茶肉", price: 50 },
-      { name: "里肌肉", price: 60 },
+      { name: "炸豬排", price: 50 },
+      { name: "炸雞排", price: 50 },
+      { name: "里肌肉", price: 50 },
+      { name: "唐揚雞", price: 60 },
       { name: "熱狗 (6)", price: 30 },
-      { name: "小肉豆(5)", price: 40 },
-      { name: "薯餅", price: 50 },
-      { name: "柳葉魚(4)", price: 50 },
+      { name: "小雞塊 (5)", price: 40 },
+      { name: "脆薯", price: 50 },
+      { name: "雞柳條 (4)", price: 50 },
       { name: "三角薯餅 (6)", price: 50 },
-      { name: "黃金花枝 (6)", price: 50 },
-      { name: "起司米布丁球(6)", price: 50 },
-      { name: "檸檬魚塊 (6)", price: 50 },
+      { name: "炸洋蔥圈 (6)", price: 50 },
+      { name: "玉米布丁酥 (6)", price: 50 },
+      { name: "星星魚塊 (6)", price: 50 },
     ],
   },
   {
@@ -92,10 +87,10 @@ const CATEGORIES: Array<{
       { name: "胡麻涼麵", price: 50 },
       { name: "乾麵", price: 25 },
       { name: "滷肉飯", price: 25 },
-      { name: "蘑菇鐵板麵(素食)", price: 50 },
-      { name: "黑胡椒鐵板麵 (素食)", price: 50 },
-      { name: "燒豬肉便當", price: 90 },
-      { name: "鹽烤肉便當", price: 90 },
+      { name: "蘑菇鐵板麵 (含蛋)", price: 50 },
+      { name: "黑胡椒鐵板麵 (含蛋)", price: 50 },
+      { name: "炸豬排便當", price: 90 },
+      { name: "炸雞排便當", price: 90 },
       { name: "鍋燒意麵", price: 90 },
       { name: "鍋燒雞絲麵", price: 90 },
     ],
@@ -104,62 +99,50 @@ const CATEGORIES: Array<{
 
 async function main() {
   // Idempotent seed: clear dependent data first, then rebuild menu/config.
-  // This guarantees re-running does not create duplicates.
   await prisma.orderItem.deleteMany();
   await prisma.order.deleteMany();
   await prisma.menuItem.deleteMany();
   await prisma.category.deleteMany();
+  await prisma.storeConfig.deleteMany();
 
-  await prisma.storeConfig.upsert({
-    where: { id: STORE_CONFIG.id },
-    update: {
-      name: STORE_CONFIG.name,
-      address: STORE_CONFIG.address,
-      phone: STORE_CONFIG.phone,
-      businessHours: STORE_CONFIG.businessHours,
-      deliveryFee: STORE_CONFIG.deliveryFee,
-    },
-    create: STORE_CONFIG,
+  const config = await prisma.storeConfig.create({
+    data: STORE_CONFIG,
   });
 
-  for (const category of CATEGORIES) {
-    await prisma.category.create({
+  let totalItems = 0;
+
+  for (const cat of MENU_CATEGORIES) {
+    const createdCategory = await prisma.category.create({
       data: {
-        name: category.name,
-        sortOrder: category.sortOrder,
+        name: cat.name,
+        sortOrder: cat.sortOrder,
         items: {
-          create: category.items.map((item) => ({
+          create: cat.items.map((item, idx) => ({
             name: item.name,
             price: item.price,
+            sortOrder: idx + 1,
             isAvailable: true,
           })),
         },
       },
+      include: { items: true },
     });
+
+    totalItems += createdCategory.items.length;
+    console.log(`- [${createdCategory.sortOrder}] ${createdCategory.name}: ${createdCategory.items.length} items`);
   }
-
-  const [store, categories] = await Promise.all([
-    prisma.storeConfig.findUnique({ where: { id: 1 } }),
-    prisma.category.findMany({
-      orderBy: { sortOrder: "asc" },
-      include: { _count: { select: { items: true } } },
-    }),
-  ]);
-
-  const totalItems = categories.reduce((sum, c) => sum + c._count.items, 0);
 
   console.log("Seed completed (idempotent).");
-  console.log(`StoreConfig: ${store?.name} | ${store?.address} | ${store?.phone} | ${store?.businessHours} | deliveryFee=${store?.deliveryFee}`);
-  console.log(`Categories: ${categories.length}`);
-  for (const c of categories) {
-    console.log(`- [${c.sortOrder}] ${c.name}: ${c._count.items} items`);
-  }
+  console.log(
+    `StoreConfig: ${config.name} | ${config.address} | ${config.phone} | ${config.hoursText} | deliveryFee=${config.deliveryFee}`
+  );
+  console.log(`Categories: ${MENU_CATEGORIES.length}`);
   console.log(`Menu items total: ${totalItems}`);
 }
 
 main()
-  .catch((e) => {
-    console.error("Seed failed:", e);
+  .catch((err) => {
+    console.error(err);
     process.exit(1);
   })
   .finally(async () => {
