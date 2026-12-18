@@ -97,7 +97,30 @@ export async function POST(request: Request) {
       { status: 403 },
     );
   }
+const storeConfig = await prisma.storeConfig.findUnique({
+    where: { id: 1 },
+  });
+  const storeStatus = storeConfig as
+    | (typeof storeConfig & { orderingMode?: string; statusNote?: string | null })
+    | null;
 
+  if (storeStatus?.orderingMode === "PAUSED") {
+    return badRequest(
+      storeStatus.statusNote
+        ? `目前暫不接單：${storeStatus.statusNote}`
+        : "目前尖峰時段暫不接單，請稍後再試或直接來電。",
+      409,
+    );
+  }
+
+  if (storeStatus?.orderingMode === "CLOSED") {
+    return badRequest(
+      storeStatus.statusNote
+        ? `目前休息中：${storeStatus.statusNote}`
+        : "目前為休息時間，暫停線上訂餐。",
+      409,
+    );
+  }
   const clientIp = getClientIp(request);
   const now = Date.now();
   if (!checkRateLimit(`ip:${clientIp}`, now) || !checkRateLimit(`phone:${normalizedPhone}`, now)) {

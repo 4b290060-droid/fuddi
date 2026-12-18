@@ -28,6 +28,8 @@ model StoreConfig {
   phone         String
   businessHours String
   deliveryFee   Int      @default(60)
+orderingMode String  @default("OPEN")
+  statusNote   String?
   updatedAt     DateTime @updatedAt
 }
 
