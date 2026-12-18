@@ -1,324 +1,561 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import type { OrderStatus, OrderType } from "@prisma/client";
+import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ORDER_STATUS_LABELS, ORDER_TYPE_LABELS, getAllowedNextStatuses } from "@/lib/order-status";
+import { formatPrice } from "@/lib/pricing";
 
-type OrderItemView = {
+export type AdminOrderItem = {
   id: number;
-  menuItemId: number;
   name: string;
   price: number;
   quantity: number;
   subtotal: number;
+  orderId?: number;
+  menuItemId?: number;
 };
 
-type OrderView = {
+export type AdminOrder = {
   id: number;
-  type: OrderType;
-  status: OrderStatus;
+  type: "PICKUP" | "DELIVERY";
+  status: string;
   customerName: string;
   customerPhone: string;
-  deliveryAddress: string | null;
-  pickupTime: string | null;
-  note: string | null;
+  deliveryAddress?: string | null;
+  pickupTime?: string | null;
+  note?: string | null;
   subtotal: number;
   deliveryFee: number;
   totalAmount: number;
-  lineUserId: string | null;
+  lineUserId?: string | null;
+  createdAt: string | Date;
+  updatedAt?: string | Date;
+  items: AdminOrderItem[];
+};
+
+export type BlockedPhone = {
+  id: number;
+  phone: string;
+  reason: string | null;
+  noShowCount: number;
+  isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  items: OrderItemView[];
 };
 
-type CategoryView = {
-  id: number;
-  name: string;
-  sortOrder: number;
-  items: Array<{
-    id: number;
-    name: string;
-    price: number;
-    isAvailable: boolean;
-    categoryId: number;
-  }>;
+export type AdminDashboardProps = {
+  initialOrders?: AdminOrder[];
+  initialCategories?: unknown[];
+  usingDefaultPasscode?: boolean;
 };
 
-function formatPrice(price: number) {
-  return `NT$${price}`;
-}
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  PENDING: "待接單",
+  PREPARING: "製作中",
+  READY: "待自取",
+  OUT_FOR_DELIVERY: "外送中",
+  COMPLETED: "已完成",
+  CANCELLED: "已取消",
+};
 
-function formatDateTime(iso: string) {
-  const d = new Date(iso);
-  return new Intl.DateTimeFormat("zh-TW", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(d);
-}
+const NEXT_STATUS_OPTIONS: Record<string, Record<string, string[]>> = {
+  PICKUP: {
+    PENDING: ["PREPARING", "CANCELLED"],
+    PREPARING: ["READY", "CANCELLED"],
+    READY: ["COMPLETED", "CANCELLED"],
+    COMPLETED: [],
+    CANCELLED: [],
+  },
+  DELIVERY: {
+    PENDING: ["PREPARING", "CANCELLED"],
+    PREPARING: ["OUT_FOR_DELIVERY", "CANCELLED"],
+    OUT_FOR_DELIVERY: ["COMPLETED", "CANCELLED"],
+    COMPLETED: [],
+    CANCELLED: [],
+  },
+};
 
 export function AdminDashboard({
-  initialOrders,
-  initialCategories,
+  initialOrders = [],
   usingDefaultPasscode = false,
-}: {
-  initialOrders: OrderView[];
-  initialCategories: CategoryView[];
-  usingDefaultPasscode?: boolean;
-}) {
-  async function logout() {
-    await fetch('/api/admin/logout', { method: 'POST' });
-    window.location.href = '/admin/login';
+}: AdminDashboardProps = {}) {
+  const router = useRouter();
+
+  const [orders, setOrders] = useState<AdminOrder[]>(initialOrders);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+
+  const [blockedPhones, setBlockedPhones] = useState<BlockedPhone[]>([]);
+  const [blockedLoading, setBlockedLoading] = useState(true);
+  const [blockedError, setBlockedError] = useState<string | null>(null);
+  const [newBlockPhone, setNewBlockPhone] = useState("");
+  const [newBlockReason, setNewBlockReason] = useState("");
+  const [isSubmittingBlock, setIsSubmittingBlock] = useState(false);
+
+  const fetchBlockedPhones = useCallback(async () => {
+    const res = await fetch("/api/admin/blocked-phones", {
+      cache: "no-store",
+    });
+    if (res.status === 401) {
+      router.push("/admin/login");
+      return null;
+    }
+    const data = (await res.json()) as {
+      blockedPhones?: BlockedPhone[];
+      phones?: BlockedPhone[];
+      items?: BlockedPhone[];
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error || "無法載入黑名單資料。");
+    }
+    return data.blockedPhones ?? data.phones ?? data.items ?? [];
+  }, [router]);
+
+  const loadBlockedPhones = useCallback(async () => {
+    setBlockedLoading(true);
+    setBlockedError(null);
+    try {
+      const list = await fetchBlockedPhones();
+      if (list) setBlockedPhones(list);
+    } catch (err) {
+      setBlockedError(
+        err instanceof Error ? err.message : "網路異常，無法載入黑名單。",
+      );
+    } finally {
+      setBlockedLoading(false);
+    }
+  }, [fetchBlockedPhones]);
+
+  useEffect(() => {
+    let active = true;
+
+    fetchBlockedPhones()
+      .then((list) => {
+        if (!active || !list) return;
+        setBlockedPhones(list);
+        setBlockedError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setBlockedError(
+          err instanceof Error ? err.message : "網路異常，無法載入黑名單。",
+        );
+      })
+      .finally(() => {
+        if (active) setBlockedLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchBlockedPhones]);
+
+  async function handleLogout() {
+    await fetch("/api/admin/logout", { method: "POST" });
+    router.push("/admin/login");
   }
-  const [orders, setOrders] = useState<OrderView[]>(initialOrders);
-  const [categories, setCategories] = useState<CategoryView[]>(initialCategories);
-  const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
-  const [busyMenuId, setBusyMenuId] = useState<number | null>(null);
-  const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>(() => {
-    const entries: Array<[number, string]> = [];
-    for (const c of initialCategories) for (const i of c.items) entries.push([i.id, String(i.price)]);
-    return Object.fromEntries(entries);
-  });
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
-  const totalMenuItems = useMemo(() => categories.reduce((sum, c) => sum + c.items.length, 0), [categories]);
-
-  async function refreshOrders() {
-    // lightweight refresh by reloading page data would be simpler, but keep it local for now
-    window.location.reload();
-  }
-
-  async function updateOrderStatus(orderId: number, status: OrderStatus) {
-    setBusyOrderId(orderId);
-    setError(null);
-    setMessage(null);
+  async function handleUpdateStatus(orderId: number, nextStatus: string) {
+    setOrdersError(null);
+    setUpdatingOrderId(orderId);
     try {
       const res = await fetch(`/api/admin/orders/${orderId}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status: nextStatus }),
       });
-      const data = (await res.json()) as { order?: { id: number; status: OrderStatus; updatedAt: string }; error?: string };
-      if (!res.ok || !data.order) {
-        setError(data.error || "更新訂單狀態失敗。");
+      if (res.status === 401) {
+        router.push("/admin/login");
         return;
       }
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status: data.order!.status, updatedAt: data.order!.updatedAt } : o)));
-      setMessage(`訂單 #${orderId} 狀態已更新為「${ORDER_STATUS_LABELS[data.order.status]}」。`);
+      const data = (await res.json()) as {
+        order?: AdminOrder;
+        error?: string;
+      };
+      if (!res.ok) {
+        setOrdersError(data.error || "更新訂單狀態失敗。");
+        return;
+      }
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? { ...o, status: data.order?.status ?? nextStatus }
+            : o,
+        ),
+      );
     } catch {
-      setError("更新訂單狀態時發生網路錯誤。");
+      setOrdersError("網路異常，更新訂單狀態失敗。");
     } finally {
-      setBusyOrderId(null);
+      setUpdatingOrderId(null);
     }
   }
 
-  async function patchMenuItem(menuItemId: number, payload: { isAvailable?: boolean; price?: number }) {
-    setBusyMenuId(menuItemId);
-    setError(null);
-    setMessage(null);
+  async function handleManualBlock(e: React.FormEvent) {
+    e.preventDefault();
+    setBlockedError(null);
+
+    const normalized = newBlockPhone.replace(/[-\s]/g, "");
+    if (!/^09\d{8}$/.test(normalized)) {
+      setBlockedError("請輸入有效的台灣手機號碼（09 開頭共 10 碼）。");
+      return;
+    }
+
+    setIsSubmittingBlock(true);
     try {
-      const res = await fetch(`/api/admin/menu-items/${menuItemId}`, {
-        method: "PATCH",
+      const res = await fetch("/api/admin/blocked-phones", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          phone: normalized,
+          reason: newBlockReason.trim() || "後台手動封鎖",
+        }),
       });
-      const data = (await res.json()) as { item?: { id: number; price: number; isAvailable: boolean }; error?: string };
-      if (!res.ok || !data.item) {
-        setError(data.error || "更新餐點失敗。");
+      if (res.status === 401) {
+        router.push("/admin/login");
         return;
       }
-      setCategories((prev) =>
-        prev.map((c) => ({
-          ...c,
-          items: c.items.map((i) => (i.id === menuItemId ? { ...i, price: data.item!.price, isAvailable: data.item!.isAvailable } : i)),
-        })),
-      );
-      setPriceDrafts((prev) => ({ ...prev, [menuItemId]: String(data.item!.price) }));
-      setMessage(`餐點已更新（#${menuItemId}）。`);
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setBlockedError(data.error || "手動封鎖失敗。");
+        return;
+      }
+      setNewBlockPhone("");
+      setNewBlockReason("");
+      await loadBlockedPhones();
     } catch {
-      setError("更新餐點時發生網路錯誤。");
+      setBlockedError("網路異常，手動封鎖失敗。");
     } finally {
-      setBusyMenuId(null);
+      setIsSubmittingBlock(false);
+    }
+  }
+
+  async function handleToggleBlocked(item: BlockedPhone, nextActive: boolean) {
+    setBlockedError(null);
+    try {
+      const res = await fetch("/api/admin/blocked-phones", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, isActive: nextActive }),
+      });
+      if (res.status === 401) {
+        router.push("/admin/login");
+        return;
+      }
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setBlockedError(data.error || "更新封鎖狀態失敗。");
+        return;
+      }
+      await loadBlockedPhones();
+    } catch {
+      setBlockedError("網路異常，更新封鎖狀態失敗。");
+    }
+  }
+
+  async function handleMarkNoShow(phone: string, orderId: number) {
+    setBlockedError(null);
+    try {
+      const res = await fetch("/api/admin/blocked-phones", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone,
+          reason: `訂單 #${orderId} 棄單／未取餐`,
+          incrementNoShow: true,
+          activateThreshold: 2,
+        }),
+      });
+      if (res.status === 401) {
+        router.push("/admin/login");
+        return;
+      }
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setBlockedError(data.error || "記錄棄單失敗。");
+        return;
+      }
+      await loadBlockedPhones();
+    } catch {
+      setBlockedError("網路異常，記錄棄單失敗。");
     }
   }
 
   return (
-    <div className="paper-texture min-h-screen bg-paper text-ink">
-      <header className="border-b border-line/80 bg-paper/95">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="min-h-screen bg-paper text-ink">
+      <header className="border-b border-line bg-paper/95 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <Image
+              src="/logo.png"
+              alt="富地食堂"
+              width={40}
+              height={40}
+              className="h-10 w-10 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+            />
             <div>
-              <p className="text-xs tracking-[0.25em] text-seal">FOODIE ADMIN</p>
-              <h1 className="font-serif-title mt-2 text-3xl font-bold tracking-[0.06em]">富地食堂後台</h1>
-              <p className="mt-2 text-sm text-ink-muted">訂單管理 / 餐點上下架 / 價格調整</p>
+              <p className="text-xs tracking-[0.2em] text-ink-muted">
+                ADMIN CONSOLE
+              </p>
+              <div className="flex items-center gap-2">
+                <h1 className="font-serif-title text-xl font-bold tracking-[0.06em]">
+                  富地食堂後台
+                </h1>
+                {usingDefaultPasscode && (
+                  <span className="rounded-sm bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                    使用預設密碼
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <a href="/" className="rounded-sm border border-line bg-card px-3 py-2 text-sm text-ink-muted hover:bg-paper-deep">回前台</a>
-              <Button variant="outline" onClick={refreshOrders}>重新整理</Button>
-              <Button variant="ghost" onClick={logout}>登出</Button>
-            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className="rounded-sm border border-line px-3 py-1.5 text-xs text-ink-muted hover:bg-paper-deep hover:text-ink"
+            >
+              回到前台菜單
+            </Link>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleLogout}
+            >
+              登出
+            </Button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6">
-        {usingDefaultPasscode && <div className="rounded-sm border border-line bg-paper-deep/60 px-4 py-3 text-xs leading-5 text-ink-muted">開發模式提示：目前未設定 <code>ADMIN_PASSCODE</code>，後台預設通關碼為 <code>admin</code>。正式環境請設定環境變數。</div>}
-        {message && <div className="rounded-sm border border-line bg-[#f6fbf4] px-4 py-3 text-sm text-ink">{message}</div>}
-        {error && <div className="rounded-sm border border-seal/30 bg-[#fff6f5] px-4 py-3 text-sm text-seal">{error}</div>}
-
+      <main className="mx-auto max-w-5xl space-y-8 px-4 py-6 sm:px-6">
         <section>
-          <div className="mb-4 flex items-center gap-3">
-            <h2 className="font-serif-title text-2xl font-bold tracking-[0.05em]">訂單列表</h2>
-            <div className="h-px flex-1 bg-line" />
-            <span className="text-sm text-ink-muted">最近 {orders.length} 筆</span>
+          <div className="mb-3 flex items-baseline justify-between border-b border-line pb-2">
+            <h2 className="font-serif-title text-xl font-bold tracking-[0.06em]">
+              訂單管理
+            </h2>
+            <span className="text-xs text-ink-muted">
+              共 {orders.length} 筆訂單
+            </span>
           </div>
 
-          <div className="space-y-4">
-            {orders.length === 0 ? (
-              <Card><CardContent className="py-8 text-center text-sm text-ink-muted">目前尚無訂單。</CardContent></Card>
-            ) : (
-              orders.map((order) => {
-                const nextStatuses = getAllowedNextStatuses(order.type, order.status);
+          {ordersError && (
+            <p className="mb-3 rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-xs text-seal">
+              {ordersError}
+            </p>
+          )}
+
+          {orders.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-sm text-ink-muted">
+                目前尚無訂單。
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {orders.map((order) => {
+                const nextStatuses =
+                  NEXT_STATUS_OPTIONS[order.type]?.[order.status] ?? [];
                 return (
-                  <Card key={order.id} className="overflow-hidden">
-                    <CardHeader className="bg-card/60">
-                      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-serif-title text-xl font-bold">訂單 #{order.id}</p>
-                            <span className="rounded-sm border border-line bg-paper px-2 py-0.5 text-xs text-ink-muted">{ORDER_TYPE_LABELS[order.type]}</span>
-                            <span className="rounded-sm border border-seal/30 bg-[#fff8f6] px-2 py-0.5 text-xs text-seal">{ORDER_STATUS_LABELS[order.status]}</span>
-                          </div>
-                          <p className="text-xs text-ink-muted">建立：{formatDateTime(order.createdAt)}｜更新：{formatDateTime(order.updatedAt)}</p>
+                  <Card key={order.id}>
+                    <CardHeader className="pb-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-ink">
+                            #{order.id}
+                          </span>
+                          <span className="rounded-sm bg-paper-deep px-2 py-0.5 text-xs text-ink">
+                            {order.type === "PICKUP" ? "自取" : "外送"}
+                          </span>
+                          <span className="rounded-sm bg-seal/10 px-2 py-0.5 text-xs font-medium text-seal">
+                            {ORDER_STATUS_LABELS[order.status] ?? order.status}
+                          </span>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                          {nextStatuses.length === 0 ? (
-                            <span className="text-sm text-ink-muted">此訂單已是終止狀態</span>
-                          ) : (
-                            nextStatuses.map((status) => (
-                              <Button
-                                key={status}
-                                variant={status === "CANCELLED" ? "outline" : "seal"}
-                                size="sm"
-                                disabled={busyOrderId === order.id}
-                                onClick={() => updateOrderStatus(order.id, status)}
-                              >
-                                {busyOrderId === order.id ? "更新中..." : `轉為${ORDER_STATUS_LABELS[status]}`}
-                              </Button>
-                            ))
-                          )}
-                        </div>
+                        <span className="text-sm font-semibold text-seal">
+                          {formatPrice(order.totalAmount)}
+                        </span>
                       </div>
                     </CardHeader>
-                    <CardContent className="py-4">
-                      <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
-                        <div className="space-y-1 text-sm">
-                          <p><span className="text-ink-muted">聯絡人：</span>{order.customerName}</p>
-                          <p><span className="text-ink-muted">電話：</span>{order.customerPhone}</p>
-                          {order.type === "PICKUP" ? (
-                            <p><span className="text-ink-muted">預計取餐時間：</span>{order.pickupTime || "-"}</p>
-                          ) : (
-                            <p><span className="text-ink-muted">外送地址：</span>{order.deliveryAddress || "-"}</p>
-                          )}
-                          <p><span className="text-ink-muted">備註：</span>{order.note || "-"}</p>
-                          <p><span className="text-ink-muted">lineUserId：</span>{order.lineUserId || "-"}</p>
-                        </div>
-                        <div className="rounded-sm border border-line bg-paper/60 p-4">
-                          <p className="mb-2 text-sm font-medium">品項快照</p>
-                          <div className="space-y-1 text-sm">
-                            {order.items.map((item) => (
-                              <div key={item.id} className="flex items-start justify-between gap-3">
-                                <span className="text-ink-muted">{item.name} x{item.quantity} <span className="text-xs">(@{formatPrice(item.price)})</span></span>
-                                <span>{formatPrice(item.subtotal)}</span>
-                              </div>
-                            ))}
+                    <CardContent className="space-y-3 text-sm">
+                      <div className="grid gap-1 text-xs text-ink-muted sm:grid-cols-2">
+                        <p>
+                          顧客：
+                          <span className="text-ink">{order.customerName}</span>
+                          （{order.customerPhone}）
+                        </p>
+                        <p>
+                          {order.type === "DELIVERY"
+                            ? `地址：${order.deliveryAddress || "未填寫"}`
+                            : `取餐時間：${order.pickupTime || "未填寫"}`}
+                        </p>
+                        {order.note && (
+                          <p className="text-amber-900 sm:col-span-2">
+                            備註：{order.note}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-sm border border-dashed border-line bg-paper-deep/40 p-2.5 text-xs">
+                        {order.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex justify-between py-0.5"
+                          >
+                            <span>
+                              {item.name} × {item.quantity}
+                            </span>
+                            <span>{formatPrice(item.subtotal)}</span>
                           </div>
-                          <div className="mt-3 border-t border-line pt-3 text-sm">
-                            <div className="flex justify-between text-ink-muted"><span>餐點小計</span><span>{formatPrice(order.subtotal)}</span></div>
-                            <div className="flex justify-between text-ink-muted"><span>運費</span><span>{formatPrice(order.deliveryFee)}</span></div>
-                            <div className="mt-1 flex justify-between font-semibold"><span>總金額</span><span className="text-seal">{formatPrice(order.totalAmount)}</span></div>
-                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {nextStatuses.map((status) => (
+                            <Button
+                              key={status}
+                              type="button"
+                              size="sm"
+                              variant={
+                                status === "CANCELLED" ? "outline" : "seal"
+                              }
+                              disabled={updatingOrderId === order.id}
+                              onClick={() => handleUpdateStatus(order.id, status)}
+                            >
+                              改為{ORDER_STATUS_LABELS[status] ?? status}
+                            </Button>
+                          ))}
                         </div>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            handleMarkNoShow(order.customerPhone, order.id)
+                          }
+                        >
+                          記一次棄單
+                        </Button>
                       </div>
                     </CardContent>
                   </Card>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
         </section>
 
         <section>
-          <div className="mb-4 flex items-center gap-3">
-            <h2 className="font-serif-title text-2xl font-bold tracking-[0.05em]">餐點管理</h2>
-            <div className="h-px flex-1 bg-line" />
-            <span className="text-sm text-ink-muted">{categories.length} 分類 / {totalMenuItems} 品項</span>
+          <div className="mb-3 flex items-baseline justify-between border-b border-line pb-2">
+            <h2 className="font-serif-title text-xl font-bold tracking-[0.06em]">
+              棄單電話黑名單
+            </h2>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void loadBlockedPhones()}
+              disabled={blockedLoading}
+            >
+              {blockedLoading ? "載入中..." : "重新整理"}
+            </Button>
           </div>
 
-          <div className="space-y-5">
-            {categories.map((category) => (
-              <Card key={category.id}>
-                <CardHeader className="py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className="font-serif-title text-lg font-bold tracking-[0.05em]">{category.name}</h3>
-                    <span className="text-xs text-ink-muted">{category.items.length} 項</span>
-                  </div>
-                </CardHeader>
-                <CardContent className="p-0">
-                  <div className="divide-y divide-line/70">
-                    {category.items.map((item) => (
-                      <div key={item.id} className="grid gap-3 px-5 py-3 md:grid-cols-[1fr_auto_auto_auto] md:items-center">
-                        <div>
-                          <p className="font-medium text-ink">{item.name}</p>
-                          <p className="text-xs text-ink-muted">ID: {item.id} {item.isAvailable ? "・上架中" : "・已下架"}</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm text-ink-muted">價格</span>
-                          <Input
-                            className="w-28"
-                            type="number"
-                            min={0}
-                            value={priceDrafts[item.id] ?? String(item.price)}
-                            onChange={(e) => setPriceDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                          />
-                        </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={busyMenuId === item.id}
-                          onClick={() => {
-                            const nextPrice = Number(priceDrafts[item.id]);
-                            if (!Number.isInteger(nextPrice) || nextPrice < 0) {
-                              setError("價格必須是 0 以上的整數。");
-                              return;
-                            }
-                            patchMenuItem(item.id, { price: nextPrice });
-                          }}
+          <Card className="mb-4">
+            <CardContent className="pt-4">
+              <form
+                onSubmit={handleManualBlock}
+                className="flex flex-wrap items-end gap-3"
+              >
+                <div className="w-full sm:w-48">
+                  <Input
+                    label="手機號碼 *"
+                    value={newBlockPhone}
+                    onChange={(e) => setNewBlockPhone(e.target.value)}
+                    placeholder="0912345678"
+                    required
+                  />
+                </div>
+                <div className="min-w-[200px] flex-1">
+                  <Input
+                    label="封鎖原因（選填）"
+                    value={newBlockReason}
+                    onChange={(e) => setNewBlockReason(e.target.value)}
+                    placeholder="例如：多次未取餐"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  variant="seal"
+                  disabled={isSubmittingBlock}
+                >
+                  {isSubmittingBlock ? "處理中..." : "手動封鎖"}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          {blockedError && (
+            <p className="mb-3 rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-xs text-seal">
+              {blockedError}
+            </p>
+          )}
+
+          {blockedPhones.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-center text-sm text-ink-muted">
+                目前黑名單尚無紀錄。
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-2">
+              {blockedPhones.map((item) => (
+                <Card key={item.id}>
+                  <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-semibold text-ink">
+                          {item.phone}
+                        </span>
+                        <span
+                          className={`rounded-sm px-2 py-0.5 text-[11px] font-medium ${
+                            item.isActive
+                              ? "bg-seal text-white"
+                              : "bg-paper-deep text-ink-muted"
+                          }`}
                         >
-                          {busyMenuId === item.id ? "儲存中..." : "儲存價格"}
-                        </Button>
-                        <Button
-                          variant={item.isAvailable ? "outline" : "seal"}
-                          size="sm"
-                          disabled={busyMenuId === item.id}
-                          onClick={() => patchMenuItem(item.id, { isAvailable: !item.isAvailable })}
-                        >
-                          {item.isAvailable ? "下架" : "上架"}
-                        </Button>
+                          {item.isActive ? "封鎖中" : "已解除"}
+                        </span>
+                        <span className="text-xs text-ink-muted">
+                          棄單 {item.noShowCount} 次
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+                      {item.reason && (
+                        <p className="text-xs text-ink-muted">
+                          原因：{item.reason}
+                        </p>
+                      )}
+                    </div>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={item.isActive ? "outline" : "seal"}
+                      onClick={() => handleToggleBlocked(item, !item.isActive)}
+                    >
+                      {item.isActive ? "解除封鎖" : "重新封鎖"}
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
         </section>
       </main>
     </div>
