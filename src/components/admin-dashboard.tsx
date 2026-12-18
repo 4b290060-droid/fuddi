@@ -422,7 +422,7 @@ export function AdminDashboard() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs tracking-[0.2em] text-ink-muted">
-                    REVENUE &amp; RETENTION
+                    REVENUE & RETENTION
                   </p>
                   <h2 className="font-serif-title mt-1 text-xl font-bold tracking-[0.06em]">
                     營業額總覽與 30 天訂單清理
