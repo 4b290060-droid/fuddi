@@ -23,6 +23,20 @@ type BlockedPhoneEntry = {
   updatedAt: string;
 };
 
+type MenuItemStock = {
+  id: number;
+  name: string;
+  price: number;
+  isAvailable: boolean;
+  categoryId: number;
+};
+
+type MenuCategoryStock = {
+  id: number;
+  name: string;
+  items: MenuItemStock[];
+};
+
 type AdminOrderItem = {
   id: number;
   name: string;
@@ -104,9 +118,14 @@ export function AdminDashboard({
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
-  const [markingNoShowOrderId, setMarkingNoShowOrderId] = useState<number | null>(
-    null,
-  );
+  const [markingNoShowOrderId, setMarkingNoShowOrderId] = useState<
+    number | null
+  >(null);
+
+  const [menuCategories, setMenuCategories] = useState<MenuCategoryStock[]>([]);
+  const [menuLoading, setMenuLoading] = useState(false);
+  const [menuError, setMenuError] = useState<string | null>(null);
+  const [togglingItemId, setTogglingItemId] = useState<number | null>(null);
 
   const [blockedPhones, setBlockedPhones] = useState<BlockedPhoneEntry[]>([]);
   const [blockedLoading, setBlockedLoading] = useState(false);
@@ -114,7 +133,9 @@ export function AdminDashboard({
   const [blockPhoneInput, setBlockPhoneInput] = useState("");
   const [blockReasonInput, setBlockReasonInput] = useState("");
   const [blockSubmitting, setBlockSubmitting] = useState(false);
-  const [togglingBlockedId, setTogglingBlockedId] = useState<number | null>(null);
+  const [togglingBlockedId, setTogglingBlockedId] = useState<number | null>(
+    null,
+  );
 
   const handleUnauthorized = useCallback(() => {
     router.push("/admin/login");
@@ -151,9 +172,10 @@ export function AdminDashboard({
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{ orders?: AdminOrder[]; error?: string }>(
-        res,
-      );
+      const data = await parseJsonSafe<{
+        orders?: AdminOrder[];
+        error?: string;
+      }>(res);
       if (!res.ok) {
         setOrdersError(
           data?.error || `無法載入訂單資料（HTTP ${res.status}）。`,
@@ -167,6 +189,31 @@ export function AdminDashboard({
       setOrdersError("網路異常，無法載入訂單資料。");
     } finally {
       setOrdersLoading(false);
+    }
+  }, [handleUnauthorized]);
+
+  const fetchMenuStock = useCallback(async () => {
+    setMenuLoading(true);
+    setMenuError(null);
+    try {
+      const res = await fetch("/api/admin/menu-items", { cache: "no-store" });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await parseJsonSafe<{
+        categories?: MenuCategoryStock[];
+        error?: string;
+      }>(res);
+      if (!res.ok) {
+        setMenuError(data?.error || `無法載入菜單庫存（HTTP ${res.status}）。`);
+        return;
+      }
+      setMenuCategories(data?.categories ?? []);
+    } catch {
+      setMenuError("網路異常，無法載入菜單庫存。");
+    } finally {
+      setMenuLoading(false);
     }
   }, [handleUnauthorized]);
 
@@ -260,6 +307,38 @@ export function AdminDashboard({
       }
 
       if (!cancelled) {
+        setMenuLoading(true);
+        try {
+          const menuRes = await fetch("/api/admin/menu-items", {
+            cache: "no-store",
+          });
+          if (cancelled) return;
+          if (menuRes.status === 401) {
+            router.push("/admin/login");
+            return;
+          }
+          const menuData = await parseJsonSafe<{
+            categories?: MenuCategoryStock[];
+            error?: string;
+          }>(menuRes);
+          if (!cancelled) {
+            if (!menuRes.ok) {
+              setMenuError(
+                menuData?.error ||
+                  `無法載入菜單庫存（HTTP ${menuRes.status}）。`,
+              );
+            } else {
+              setMenuCategories(menuData?.categories ?? []);
+            }
+          }
+        } catch {
+          if (!cancelled) setMenuError("網路異常，無法載入菜單庫存。");
+        } finally {
+          if (!cancelled) setMenuLoading(false);
+        }
+      }
+
+      if (!cancelled) {
         setBlockedLoading(true);
         try {
           const blockedRes = await fetch("/api/admin/blocked-phones", {
@@ -328,7 +407,9 @@ export function AdminDashboard({
         );
         return;
       }
-      setOrderingMode(normalizeOrderingMode(data?.store?.orderingMode ?? nextMode));
+      setOrderingMode(
+        normalizeOrderingMode(data?.store?.orderingMode ?? nextMode),
+      );
       setStatusNote(data?.store?.statusNote ?? statusNote.trim());
       setStoreStatusMsg("已更新營業狀態");
     } catch {
@@ -353,7 +434,9 @@ export function AdminDashboard({
       }
       const data = await parseJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setOrdersError(data?.error || `更新訂單狀態失敗（HTTP ${res.status}）。`);
+        setOrdersError(
+          data?.error || `更新訂單狀態失敗（HTTP ${res.status}）。`,
+        );
         return;
       }
       await fetchOrders();
@@ -382,7 +465,9 @@ export function AdminDashboard({
         handleUnauthorized();
         return;
       }
-      const data = await parseJsonSafe<{ error?: string; message?: string }>(res);
+      const data = await parseJsonSafe<{ error?: string; message?: string }>(
+        res,
+      );
       if (!res.ok) {
         setBlockedError(data?.error || `記錄棄單失敗（HTTP ${res.status}）。`);
         return;
@@ -392,6 +477,40 @@ export function AdminDashboard({
       setBlockedError("網路異常，記錄棄單失敗。");
     } finally {
       setMarkingNoShowOrderId(null);
+    }
+  }
+
+  async function handleToggleMenuItem(item: MenuItemStock) {
+    setMenuError(null);
+    setTogglingItemId(item.id);
+    try {
+      const res = await fetch("/api/admin/menu-items", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: item.id,
+          isAvailable: !item.isAvailable,
+        }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await parseJsonSafe<{
+        item?: MenuItemStock;
+        error?: string;
+      }>(res);
+      if (!res.ok) {
+        setMenuError(
+          data?.error || `更新庫存狀態失敗（HTTP ${res.status}）。`,
+        );
+        return;
+      }
+      await fetchMenuStock();
+    } catch {
+      setMenuError("網路異常，更新庫存狀態失敗。");
+    } finally {
+      setTogglingItemId(null);
     }
   }
 
@@ -414,7 +533,9 @@ export function AdminDashboard({
       }
       const data = await parseJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setBlockedError(data?.error || `加入黑名單失敗（HTTP ${res.status}）。`);
+        setBlockedError(
+          data?.error || `加入黑名單失敗（HTTP ${res.status}）。`,
+        );
         return;
       }
       setBlockPhoneInput("");
@@ -445,7 +566,9 @@ export function AdminDashboard({
       }
       const data = await parseJsonSafe<{ error?: string }>(res);
       if (!res.ok) {
-        setBlockedError(data?.error || `更新封鎖狀態失敗（HTTP ${res.status}）。`);
+        setBlockedError(
+          data?.error || `更新封鎖狀態失敗（HTTP ${res.status}）。`,
+        );
         return;
       }
       await fetchBlockedPhones();
@@ -483,6 +606,7 @@ export function AdminDashboard({
               onClick={() => {
                 void fetchStoreStatus();
                 void fetchOrders();
+                void fetchMenuStock();
                 void fetchBlockedPhones();
               }}
             >
@@ -580,7 +704,9 @@ export function AdminDashboard({
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs tracking-[0.2em] text-ink-muted">ORDERS</p>
+                  <p className="text-xs tracking-[0.2em] text-ink-muted">
+                    ORDERS
+                  </p>
                   <h2 className="font-serif-title mt-1 text-xl font-bold tracking-[0.06em]">
                     即時訂單管理
                   </h2>
@@ -723,6 +849,96 @@ export function AdminDashboard({
                     </div>
                   ))}
                 </div>
+              )}
+            </CardContent>
+          </Card>
+        </section>
+
+        {/* 庫存管理區塊（今日已售完 / 恢復供應） */}
+        <section>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs tracking-[0.2em] text-ink-muted">
+                    INVENTORY
+                  </p>
+                  <h2 className="font-serif-title mt-1 text-xl font-bold tracking-[0.06em]">
+                    品項庫存管理（今日已售完）
+                  </h2>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={menuLoading}
+                  onClick={() => void fetchMenuStock()}
+                >
+                  {menuLoading ? "更新中..." : "重新整理庫存"}
+                </Button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="space-y-5">
+              {menuError && (
+                <p className="rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-sm text-seal">
+                  {menuError}
+                </p>
+              )}
+
+              {menuLoading && menuCategories.length === 0 ? (
+                <p className="py-6 text-center text-sm text-ink-muted">
+                  載入品項庫存中...
+                </p>
+              ) : menuCategories.length === 0 ? (
+                <p className="py-6 text-center text-sm text-ink-muted">
+                  目前尚無品項資料。
+                </p>
+              ) : (
+                menuCategories.map((cat) => (
+                  <div key={cat.id} className="space-y-2">
+                    <h3 className="border-b border-line pb-1 text-sm font-semibold text-ink">
+                      {cat.name}
+                    </h3>
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {cat.items.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-sm border border-line bg-paper-deep/40 px-3 py-2.5 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p
+                              className={`truncate font-medium ${
+                                item.isAvailable
+                                  ? "text-ink"
+                                  : "text-ink-muted line-through"
+                              }`}
+                            >
+                              {item.name}
+                            </p>
+                            <p className="text-xs text-ink-muted tabular-nums">
+                              NT${item.price} ·{" "}
+                              {item.isAvailable ? "供應中" : "今日已售完"}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={item.isAvailable ? "outline" : "seal"}
+                            disabled={togglingItemId === item.id}
+                            onClick={() => void handleToggleMenuItem(item)}
+                          >
+                            {togglingItemId === item.id
+                              ? "更新中..."
+                              : item.isAvailable
+                                ? "設為售完"
+                                : "恢復供應"}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
               )}
             </CardContent>
           </Card>
