@@ -40,12 +40,18 @@ async function MenuContent() {
     itemsByCategory.set(item.categoryId, list);
   }
 
+  const storeRow = store as
+    | (typeof store & { orderingMode?: string; statusNote?: string | null })
+    | null;
+
   const storeDTO = {
     name: store?.name ?? "富地食堂",
     address: store?.address ?? "雲林縣北港鎮",
     phone: store?.phone ?? "",
     businessHours: store?.businessHours ?? "11:00–14:00, 17:00–20:30",
     deliveryFee: normalizeDeliveryFee(store?.deliveryFee),
+    orderingMode: storeRow?.orderingMode ?? "OPEN",
+    statusNote: storeRow?.statusNote ?? null,
   };
 
   const categoryDTOs = categories.map((category) => {

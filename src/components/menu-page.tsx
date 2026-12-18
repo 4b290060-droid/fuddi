@@ -38,6 +38,8 @@ type StoreConfigDTO = {
   phone: string;
   businessHours: string;
   deliveryFee: number;
+  orderingMode?: string;
+  statusNote?: string | null;
 };
 
 type MenuPageProps = {
@@ -164,6 +166,15 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL;
   const remainingForDelivery = Math.max(0, DELIVERY_MIN_SUBTOTAL - subtotal);
 
+  const orderingMode = store.orderingMode ?? "OPEN";
+  const isOrderingClosed = orderingMode !== "OPEN";
+  const orderingStatusLabel =
+    orderingMode === "PAUSED"
+      ? "暫不接單"
+      : orderingMode === "CLOSED"
+        ? "休息中"
+        : null;
+
   const businessStatus = useMemo(
     () => getBusinessHoursStatus(now ?? new Date()),
     [now],
@@ -185,6 +196,15 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     e.preventDefault();
     setError(null);
     setCopied(false);
+
+    if (isOrderingClosed) {
+      setError(
+        store.statusNote
+          ? `目前${orderingStatusLabel}：${store.statusNote}`
+          : `目前${orderingStatusLabel}，暫停線上訂餐。`,
+      );
+      return;
+    }
 
     if (items.length === 0) {
       setError("請先選擇至少一項餐點。");
@@ -250,11 +270,11 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       <header className="border-b border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
           <div className="flex items-center gap-3.5">
-           <img
-  src="/logo.png"
-  alt={store.name}
-  className="h-20 w-20 shrink-0 rounded-full border border-line bg-paper-deep object-cover sm:h-24 sm:w-24"
-/>
+            <img
+              src="/logo.png"
+              alt={store.name}
+              className="h-14 w-14 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+            />
             <div>
               <p className="text-xs tracking-[0.22em] text-ink-muted">
                 BEIGANG · MENU &amp; ORDER
@@ -267,9 +287,16 @@ export function MenuPage({ store, categories }: MenuPageProps) {
               </p>
               <p className="mt-1 text-xs text-ink-muted">
                 {hoursSummary} ·{" "}
-                <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>
-                  {businessStatus.label}
-                </span>
+                {isOrderingClosed ? (
+                  <span className="font-semibold text-seal">
+                    {orderingStatusLabel}
+                    {store.statusNote ? `（${store.statusNote}）` : ""}
+                  </span>
+                ) : (
+                  <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>
+                    {businessStatus.label}
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -296,6 +323,15 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        {isOrderingClosed && (
+          <div className="mb-5 rounded-sm border border-seal/40 bg-[#fff6f5] px-4 py-3 text-sm text-seal">
+            <span className="font-semibold">目前{orderingStatusLabel}</span>
+            {store.statusNote
+              ? `：${store.statusNote}`
+              : "，目前暫停線上訂餐，但您仍可先瀏覽菜單。"}
+          </div>
+        )}
+
         {createdOrder && (
           <Card className="mb-6 border-seal/40 bg-[#fffaf8]">
             <CardHeader>
@@ -494,7 +530,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
         </section>
       </main>
 
-      {/* 全裝置浮動購物車標示（徽章顯示 1, 2, 3, 4...，點入才開抽屜結帳） */}
       <button
         type="button"
         onClick={() => setIsCartOpen(true)}
@@ -508,7 +543,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
         <span className="text-xs opacity-90">{formatPrice(total)}</span>
       </button>
 
-      {/* 購物車與結帳抽屜 */}
       {isCartOpen && (
         <div
           className="fixed inset-0 z-50 flex justify-end bg-black/40"
@@ -521,10 +555,10 @@ export function MenuPage({ store, categories }: MenuPageProps) {
             <div className="flex items-center justify-between border-b border-line px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <img
-  src="/logo.png"
-  alt={store.name}
-  className="h-24 w-24 shrink-0 rounded-full border border-line bg-paper-deep object-cover sm:h-28 sm:w-28"
-/>
+                  src="/logo.png"
+                  alt={store.name}
+                  className="h-9 w-9 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+                />
                 <div>
                   <p className="text-xs tracking-[0.2em] text-ink-muted">YOUR ORDER</p>
                   <h2 className="font-serif-title mt-0.5 text-xl font-bold">
@@ -682,13 +716,29 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   </p>
                 )}
 
+                {isOrderingClosed && (
+                  <p className="mt-3 rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-xs text-seal">
+                    目前{orderingStatusLabel}
+                    {store.statusNote ? `：${store.statusNote}` : "，暫停線上訂餐。"}
+                  </p>
+                )}
+
                 <Button
                   type="submit"
                   variant="seal"
                   className="mt-4 w-full"
-                  disabled={isSubmitting || items.length === 0 || isDeliveryBelowMin}
+                  disabled={
+                    isSubmitting ||
+                    items.length === 0 ||
+                    isDeliveryBelowMin ||
+                    isOrderingClosed
+                  }
                 >
-                  {isSubmitting ? "送出中..." : `送出訂單（${formatPrice(total)}）`}
+                  {isOrderingClosed
+                    ? `目前${orderingStatusLabel}`
+                    : isSubmitting
+                      ? "送出中..."
+                      : `送出訂單（${formatPrice(total)}）`}
                 </Button>
                 <p className="mt-3 text-[11px] leading-5 text-ink-muted">
                   送出後由系統於 server 端重新計算金額並建立訂單。
