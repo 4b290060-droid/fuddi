@@ -1,8 +1,7 @@
+import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { normalizeDeliveryFee } from "@/lib/pricing";
 import { MenuPage } from "@/components/menu-page";
-
-export const dynamic = "force-dynamic";
 
 const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
   丼飯: "/images/donburi.jpg",
@@ -14,7 +13,7 @@ const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
   "單點肉品 / 點心炸物": "/images/sides.jpg",
 };
 
-export default async function HomePage() {
+async function MenuContent() {
   const [store, categories, menuItems] = await Promise.all([
     prisma.storeConfig.findUnique({ where: { id: 1 } }),
     prisma.category.findMany({
@@ -73,4 +72,18 @@ export default async function HomePage() {
   });
 
   return <MenuPage store={storeDTO} categories={categoryDTOs} />;
+}
+
+export default function HomePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-paper px-4 py-10 text-center text-sm text-ink-muted">
+          載入富地食堂菜單中...
+        </div>
+      }
+    >
+      <MenuContent />
+    </Suspense>
+  );
 }
