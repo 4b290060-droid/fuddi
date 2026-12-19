@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { calculateOrderTotals } from "@/lib/pricing";
-import { buildOrderCreatedNotification, formatOrderSummary } from "@/lib/order-summary";
+import { notifyOrderViaLine } from "@/lib/line-push";
+import {
+  buildOrderCreatedNotification,
+  formatOrderSummary,
+} from "@/lib/order-summary";
 import type { OrderType } from "@prisma/client";
 
 const DELIVERY_MIN_SUBTOTAL = 300;
@@ -86,41 +90,13 @@ export async function POST(request: Request) {
     return badRequest("自取訂單請填寫預計取餐時間。");
   }
 
-  const blockedPhone = await prisma.blockedPhone.findUnique({
+  const blocked = await prisma.blockedPhone.findUnique({
     where: { phone: normalizedPhone },
-    select: { id: true, isActive: true },
   });
-
-  if (blockedPhone?.isActive) {
-    return NextResponse.json(
-      { error: "此電話因多次未取餐已暫停線上訂餐，如需協助請直接來電。" },
-      { status: 403 },
-    );
-  }
-const storeConfig = await prisma.storeConfig.findUnique({
-    where: { id: 1 },
-  });
-  const storeStatus = storeConfig as
-    | (typeof storeConfig & { orderingMode?: string; statusNote?: string | null })
-    | null;
-
-  if (storeStatus?.orderingMode === "PAUSED") {
-    return badRequest(
-      storeStatus.statusNote
-        ? `目前暫不接單：${storeStatus.statusNote}`
-        : "目前尖峰時段暫不接單，請稍後再試或直接來電。",
-      409,
-    );
+  if (blocked?.isActive) {
+    return badRequest("此電話目前無法使用線上訂餐，請洽店家。", 403);
   }
 
-  if (storeStatus?.orderingMode === "CLOSED") {
-    return badRequest(
-      storeStatus.statusNote
-        ? `目前休息中：${storeStatus.statusNote}`
-        : "目前為休息時間，暫停線上訂餐。",
-      409,
-    );
-  }
   const clientIp = getClientIp(request);
   const now = Date.now();
   if (!checkRateLimit(`ip:${clientIp}`, now) || !checkRateLimit(`phone:${normalizedPhone}`, now)) {
@@ -166,7 +142,6 @@ const storeConfig = await prisma.storeConfig.findUnique({
     };
   });
 
-  // Server-side recalculation (do not trust client totals, including body.totalAmount)
   const totals = calculateOrderTotals(
     orderItemsData.map((i) => ({ price: i.price, quantity: i.quantity })),
     type,
@@ -230,6 +205,11 @@ const storeConfig = await prisma.storeConfig.findUnique({
 
   const summary = formatOrderSummary(summaryInput);
   const notification = buildOrderCreatedNotification(summaryInput);
+
+  await notifyOrderViaLine({
+    customerLineUserId: order.lineUserId,
+    text: notification.text,
+  });
 
   return NextResponse.json(
     {

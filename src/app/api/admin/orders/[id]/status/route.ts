@@ -1,89 +1,107 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { canTransitionOrderStatus, getAllowedNextStatuses } from "@/lib/order-status";
 import { requireAdminAuth } from "@/lib/admin-api-guard";
-import { buildOrderStatusNotification, formatOrderStatusUpdateSummary } from "@/lib/order-summary";
+import { notifyOrderViaLine } from "@/lib/line-push";
+import {
+  buildOrderStatusNotification,
+  formatOrderStatusUpdateSummary,
+} from "@/lib/order-summary";
 import type { OrderStatus } from "@prisma/client";
 
-type Ctx = { params: Promise<{ id: string }> | { id: string } };
+const ALLOWED_STATUSES = new Set<OrderStatus>([
+  "PENDING",
+  "PREPARING",
+  "READY",
+  "OUT_FOR_DELIVERY",
+  "COMPLETED",
+  "CANCELLED",
+]);
 
-export async function PATCH(request: Request, context: Ctx) {
-  const unauthorized = requireAdminAuth(request);
+function badRequest(message: string, status = 400) {
+  return NextResponse.json({ error: message }, { status });
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const unauthorized = await requireAdminAuth(request);
   if (unauthorized) return unauthorized;
 
-  const params = await Promise.resolve(context.params);
-  const id = Number(params.id);
-  if (!Number.isInteger(id) || id <= 0) {
-    return NextResponse.json({ error: "訂單 ID 不正確。" }, { status: 400 });
+  const { id: rawId } = await context.params;
+  const orderId = Number(rawId);
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    return badRequest("訂單 ID 不正確。");
   }
 
-  let body: { status?: OrderStatus };
+  let body: { status?: string };
   try {
-    body = (await request.json()) as { status?: OrderStatus };
+    body = (await request.json()) as { status?: string };
   } catch {
-    return NextResponse.json({ error: "無效的 JSON 格式。" }, { status: 400 });
+    return badRequest("無效的 JSON 格式。");
   }
 
-  const nextStatus = body.status;
-  const validStatuses: OrderStatus[] = [
-    "PENDING",
-    "PREPARING",
-    "READY",
-    "OUT_FOR_DELIVERY",
-    "COMPLETED",
-    "CANCELLED",
-  ];
-  if (!nextStatus || !validStatuses.includes(nextStatus)) {
-    return NextResponse.json({ error: "訂單狀態不正確。" }, { status: 400 });
+  const nextStatus = body.status?.trim() as OrderStatus | undefined;
+  if (!nextStatus || !ALLOWED_STATUSES.has(nextStatus)) {
+    return badRequest("不支援的訂單狀態。");
   }
 
-  const order = await prisma.order.findUnique({
-    where: { id },
-    include: { items: { orderBy: { id: "asc" } } },
-  });
-  if (!order) {
-    return NextResponse.json({ error: "找不到訂單。" }, { status: 404 });
-  }
+  try {
+    const existing = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: true },
+    });
+    if (!existing) {
+      return badRequest("找不到該訂單。", 404);
+    }
 
-  if (!canTransitionOrderStatus(order.type, order.status, nextStatus)) {
+    const updated = await prisma.order.update({
+      where: { id: orderId },
+      data: { status: nextStatus },
+      include: { items: true },
+    });
+
+    const summaryInput = {
+      orderId: updated.id,
+      type: updated.type,
+      status: updated.status,
+      customerName: updated.customerName,
+      customerPhone: updated.customerPhone,
+      deliveryAddress: updated.deliveryAddress,
+      pickupTime: updated.pickupTime,
+      note: updated.note,
+      subtotal: updated.subtotal,
+      deliveryFee: updated.deliveryFee,
+      totalAmount: updated.totalAmount,
+      lineUserId: updated.lineUserId,
+      items: updated.items.map((i) => ({
+        name: i.name,
+        quantity: i.quantity,
+        price: i.price,
+        subtotal: i.subtotal,
+      })),
+    };
+
+    const summary = formatOrderStatusUpdateSummary(summaryInput);
+    const notification = buildOrderStatusNotification(summaryInput);
+
+    if (updated.lineUserId) {
+      await notifyOrderViaLine({
+        customerLineUserId: updated.lineUserId,
+        text: notification.text,
+      });
+    }
+
+    return NextResponse.json({
+      order: updated,
+      summary,
+      notification,
+    });
+  } catch (err) {
+    console.error("[PATCH /api/admin/orders/[id]/status]", err);
     return NextResponse.json(
-      {
-        error: `不允許的狀態流轉：${order.status} -> ${nextStatus}`,
-        allowedNextStatuses: getAllowedNextStatuses(order.type, order.status),
-      },
-      { status: 400 },
+      { error: "更新訂單狀態失敗。" },
+      { status: 500 },
     );
   }
-
-  const updated = await prisma.order.update({
-    where: { id },
-    data: { status: nextStatus },
-    include: { items: { orderBy: { id: "asc" } } },
-  });
-
-  const summaryInput = {
-    orderId: updated.id,
-    type: updated.type,
-    status: updated.status,
-    customerName: updated.customerName,
-    customerPhone: updated.customerPhone,
-    deliveryAddress: updated.deliveryAddress,
-    pickupTime: updated.pickupTime,
-    note: updated.note,
-    subtotal: updated.subtotal,
-    deliveryFee: updated.deliveryFee,
-    totalAmount: updated.totalAmount,
-    lineUserId: updated.lineUserId,
-    items: updated.items.map((i) => ({
-      name: i.name,
-      quantity: i.quantity,
-      price: i.price,
-      subtotal: i.subtotal,
-    })),
-  };
-
-  const summary = formatOrderStatusUpdateSummary(summaryInput);
-  const notification = buildOrderStatusNotification(summaryInput);
-
-  return NextResponse.json({ order: updated, summary, notification });
 }
