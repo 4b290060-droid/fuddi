@@ -344,6 +344,53 @@ export function AdminDashboard() {
       </header>
 
       <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
+       <section className="rounded-sm border border-line bg-paper p-4">
+  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <p className="text-xs tracking-[0.2em] text-ink-muted">STORE STATUS</p>
+      <h2 className="font-serif-title text-lg font-bold">營業狀態操控</h2>
+    </div>
+    {storeStatusMsg && (
+      <span className="text-xs text-ink-muted">{storeStatusMsg}</span>
+    )}
+  </div>
+  <div className="flex flex-wrap items-center gap-2">
+    <Button
+      type="button"
+      size="sm"
+      variant={orderingMode === "OPEN" ? "seal" : "outline"}
+      disabled={savingStoreStatus}
+      onClick={() => void handleSaveStoreStatus("OPEN")}
+    >
+      營業中
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant={orderingMode === "PAUSED" ? "seal" : "outline"}
+      disabled={savingStoreStatus}
+      onClick={() => void handleSaveStoreStatus("PAUSED")}
+    >
+      暫不接單
+    </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant={orderingMode === "CLOSED" ? "seal" : "outline"}
+      disabled={savingStoreStatus}
+      onClick={() => void handleSaveStoreStatus("CLOSED")}
+    >
+      休息中
+    </Button>
+    <Input
+      value={statusNote}
+      onChange={(e) => setStatusNote(e.target.value)}
+      placeholder="公告原因（例：晚餐已售完）"
+      className="w-60"
+    />
+  </div>
+</section>
+```
         <nav className="flex flex-wrap gap-2">
           {([
             ["orders", `即時訂單 (${activeOrders.length})`],
