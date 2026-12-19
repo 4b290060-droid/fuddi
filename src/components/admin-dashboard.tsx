@@ -10,6 +10,8 @@ import { formatPrice } from "@/lib/pricing";
 type OrderingMode = "OPEN" | "PAUSED" | "CLOSED";
 type TabKey = "orders" | "inventory" | "revenue" | "history";
 
+const OUTSIDE_BEIGANG_PENDING_TAG = "[北港鎮外-待老闆確認外送與運費]";
+
 export type AdminOrderItem = {
   id: number | string;
   menuItemId?: number;
@@ -353,6 +355,35 @@ export function AdminDashboard({
       setError("網路異常，更新營業狀態失敗。");
     } finally {
       setSavingStoreStatus(false);
+    }
+  }
+
+  async function handleDeliveryConfirm(
+    id: number | string,
+    decision: "APPROVE_FREE" | "REJECT_MIN_NOT_MET",
+  ) {
+    setBusyId(`confirm-${id}`);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${id}/delivery-confirm`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await readJsonSafe<{ error?: string }>(res);
+      if (!res.ok) {
+        setError(data?.error ?? `更新外送確認狀態失敗（HTTP ${res.status}）。`);
+        return;
+      }
+      await loadAll();
+    } catch {
+      setError("網路異常，更新外送確認狀態失敗。");
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -775,6 +806,9 @@ export function AdminDashboard({
                   const nextStatuses =
                     NEXT_STATUSES_BY_TYPE[order.type]?.[order.status] ?? [];
                   const isExpanded = expandedOrderId === order.id;
+                  const needsOutsideDeliveryConfirm = Boolean(
+                    order.note?.includes(OUTSIDE_BEIGANG_PENDING_TAG),
+                  );
 
                   return (
                     <Card key={order.id}>
@@ -814,53 +848,91 @@ export function AdminDashboard({
                               {formatPrice(order.totalAmount)}
                             </span>
                             <span className="text-xs text-ink-muted underline underline-offset-2">
-                              {isExpanded ? "收合詳情 ▲" : "查看詳情 ▼"}
+                              {isExpanded ? "收合更多 ▲" : "更多資訊 ▼"}
                             </span>
                           </div>
                         </div>
                       </CardHeader>
+
                       <CardContent className="space-y-3">
-                        {isExpanded && (
-                          <div className="space-y-1.5 rounded-sm border border-line bg-paper-deep/60 p-3 text-xs text-ink">
+                        {/* 常駐顯示：地址／希望取餐時間、下單時間、金額與備註 */}
+                        <div className="space-y-1.5 rounded-sm border border-line bg-paper-deep/60 p-3 text-xs text-ink">
+                          <p>
+                            <span className="text-ink-muted">下單時間：</span>
+                            {formatDateTime(order.createdAt)}
+                          </p>
+                          {order.type === "DELIVERY" ? (
                             <p>
-                              <span className="text-ink-muted">下單時間：</span>
-                              {formatDateTime(order.createdAt)}
-                            </p>
-                            {order.type === "DELIVERY" ? (
-                              <p>
-                                <span className="text-ink-muted">外送地址：</span>
-                                <span className="font-medium">
-                                  {order.deliveryAddress || "未填寫"}
-                                </span>
-                              </p>
-                            ) : (
-                              <p>
-                                <span className="text-ink-muted">希望取餐時間：</span>
-                                <span className="font-medium">
-                                  {order.pickupTime || "未填寫"}
-                                </span>
-                              </p>
-                            )}
-                            <p>
-                              <span className="text-ink-muted">金額明細：</span>
-                              小計 {formatPrice(order.subtotal)} ＋ 運費{" "}
-                              {formatPrice(order.deliveryFee)} ＝{" "}
-                              <span className="font-semibold text-seal">
-                                {formatPrice(order.totalAmount)}
+                              <span className="text-ink-muted">外送地址：</span>
+                              <span className="font-medium">
+                                {order.deliveryAddress || "未填寫"}
                               </span>
                             </p>
-                            {order.note && (
-                              <p className="text-seal">
-                                <span className="text-ink-muted">備註／提醒：</span>
-                                {order.note}
-                              </p>
-                            )}
+                          ) : (
+                            <p>
+                              <span className="text-ink-muted">希望取餐時間：</span>
+                              <span className="font-medium">
+                                {order.pickupTime || "未填寫"}
+                              </span>
+                            </p>
+                          )}
+                          <p>
+                            <span className="text-ink-muted">金額明細：</span>
+                            小計 {formatPrice(order.subtotal)} ＋ 運費{" "}
+                            {formatPrice(order.deliveryFee)} ＝{" "}
+                            <span className="font-semibold text-seal">
+                              {formatPrice(order.totalAmount)}
+                            </span>
+                          </p>
+                          {order.note && (
+                            <p className="text-seal">
+                              <span className="text-ink-muted">備註／提醒：</span>
+                              {order.note}
+                            </p>
+                          )}
+                          {isExpanded && (
                             <p>
                               <span className="text-ink-muted">LINE 通知：</span>
                               {order.lineUserId
                                 ? `已綁定（${order.lineUserId}）`
                                 : "未綁定"}
                             </p>
+                          )}
+                        </div>
+
+                        {/* 北港鎮外待確認專屬按鈕 */}
+                        {needsOutsideDeliveryConfirm && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-amber-400/70 bg-amber-50 p-3">
+                            <p className="text-xs font-medium text-amber-950">
+                              北港鎮外訂單，請老闆確認是否接單外送：
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                variant="seal"
+                                size="sm"
+                                disabled={busyId !== null}
+                                onClick={() =>
+                                  void handleDeliveryConfirm(order.id, "APPROVE_FREE")
+                                }
+                              >
+                                可外送無須額外外送費
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={busyId !== null}
+                                onClick={() =>
+                                  void handleDeliveryConfirm(
+                                    order.id,
+                                    "REJECT_MIN_NOT_MET",
+                                  )
+                                }
+                              >
+                                金額未達外送標準
+                              </Button>
+                            </div>
                           </div>
                         )}
 
@@ -872,6 +944,7 @@ export function AdminDashboard({
                             </li>
                           ))}
                         </ul>
+
                         <div className="flex flex-wrap gap-2">
                           {nextStatuses.map((next) => (
                             <Button
