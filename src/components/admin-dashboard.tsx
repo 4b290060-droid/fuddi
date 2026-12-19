@@ -3,133 +3,200 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatPrice } from "@/lib/pricing";
 
-type TabKey = "orders" | "inventory" | "revenue" | "history";
+type OrderingMode = "OPEN" | "PAUSED" | "CLOSED";
+type AdminTab = "orders" | "inventory" | "revenue" | "history";
 
-interface OrderItemRow {
-  id: number | string;
-  name?: string;
-  nameSnapshot?: string;
-  price?: number;
-  priceSnapshot?: number;
+export type AdminOrderItem = {
+  id: number;
+  menuItemId: number;
+  name: string;
+  price: number;
   quantity: number;
-}
+  subtotal: number;
+};
 
-interface OrderRow {
-  id: number | string;
-  orderNumber?: string;
-  type: "PICKUP" | "DELIVERY";
+export type AdminOrder = {
+  id: number;
+  type: "PICKUP" | "DELIVERY" | string;
   status: string;
   customerName: string;
   customerPhone: string;
-  deliveryAddress?: string | null;
-  pickupTime?: string | null;
+  deliveryAddress: string | null;
+  pickupTime: string | null;
+  note: string | null;
+  lineUserId: string | null;
   subtotal: number;
   deliveryFee: number;
   totalAmount: number;
-  note?: string | null;
   createdAt: string;
-  items: OrderItemRow[];
-}
+  updatedAt: string;
+  items: AdminOrderItem[];
+};
 
-interface MenuItemRow {
+export type MenuItemRow = {
   id: number;
   name: string;
   price: number;
   isAvailable: boolean;
   categoryId: number;
-}
+  sortOrder?: number;
+};
 
-interface CategoryRow {
+export type CategoryRow = {
   id: number;
   name: string;
-  items: MenuItemRow[];
-}
+  sortOrder?: number;
+  items?: MenuItemRow[];
+};
 
-interface BlockedPhoneRow {
+export type BlockedPhoneRow = {
   id: number | string;
   phone: string;
   reason?: string | null;
-  createdAt: string;
-}
+  noShowCount?: number;
+  isActive?: boolean;
+  createdAt?: string;
+};
 
-interface RevenueSummary {
-  today: number;
-  last7Days: number;
-  last30Days: number;
-  pickupCount: number;
-  deliveryCount: number;
-  orderCount30Days: number;
-}
+export type RevenueSummary = {
+  todayAmount?: number;
+  todayCount?: number;
+  weekAmount?: number;
+  weekCount?: number;
+  monthAmount?: number;
+  monthCount?: number;
+  avgOrderValue?: number;
+  pickupAmount?: number;
+  deliveryAmount?: number;
+};
 
-const STATUS_LABEL: Record<string, string> = {
-  PENDING: "待接單",
+export type AdminDashboardProps = {
+  initialOrders?: AdminOrder[];
+  initialCategories?: CategoryRow[];
+  usingDefaultPasscode?: boolean;
+  initialStoreStatus?: {
+    orderingMode?: OrderingMode | string;
+    statusNote?: string | null;
+  };
+};
+
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  PENDING: "待處理",
   PREPARING: "製作中",
-  ACCEPTED: "製作中",
-  READY: "待自取",
+  READY: "可取餐",
   OUT_FOR_DELIVERY: "外送中",
   COMPLETED: "已完成",
   CANCELLED: "已取消",
 };
 
-function getOrderItemName(item: OrderItemRow): string {
-  return item.nameSnapshot ?? item.name ?? "餐點";
+const NEXT_STATUSES_BY_TYPE: Record<string, Record<string, string[]>> = {
+  PICKUP: {
+    PENDING: ["PREPARING", "CANCELLED"],
+    PREPARING: ["READY", "CANCELLED"],
+    READY: ["COMPLETED", "CANCELLED"],
+    OUT_FOR_DELIVERY: ["COMPLETED", "CANCELLED"],
+    COMPLETED: [],
+    CANCELLED: [],
+  },
+  DELIVERY: {
+    PENDING: ["PREPARING", "CANCELLED"],
+    PREPARING: ["OUT_FOR_DELIVERY", "CANCELLED"],
+    OUT_FOR_DELIVERY: ["COMPLETED", "CANCELLED"],
+    READY: ["COMPLETED", "CANCELLED"],
+    COMPLETED: [],
+    CANCELLED: [],
+  },
+};
+
+function normalizeOrderingMode(raw?: string | null): OrderingMode {
+  if (raw === "PAUSED" || raw === "CLOSED" || raw === "OPEN") return raw;
+  return "OPEN";
 }
 
-function getOrderItemPrice(item: OrderItemRow): number {
-  return item.priceSnapshot ?? item.price ?? 0;
+function formatMoney(amount?: number) {
+  return `NT$${(amount ?? 0).toLocaleString("zh-TW")}`;
 }
 
-export function AdminDashboard() {
+export function AdminDashboard({
+  initialOrders = [],
+  initialCategories = [],
+  usingDefaultPasscode = false,
+  initialStoreStatus,
+}: AdminDashboardProps) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<TabKey>("orders");
-  const [orders, setOrders] = useState<OrderRow[]>([]);
-  const [categories, setCategories] = useState<CategoryRow[]>([]);
+
+  const [activeTab, setActiveTab] = useState<AdminTab>("orders");
+  const [orders, setOrders] = useState<AdminOrder[]>(initialOrders);
+  const [categories, setCategories] = useState<CategoryRow[]>(initialCategories);
+  const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>(() => {
+    const map: Record<number, string> = {};
+    for (const cat of initialCategories) {
+      for (const item of cat.items ?? []) {
+        map[item.id] = String(item.price);
+      }
+    }
+    return map;
+  });
+  const [categoryFilter, setCategoryFilter] = useState<number | "ALL">("ALL");
   const [blockedPhones, setBlockedPhones] = useState<BlockedPhoneRow[]>([]);
-  const [revenue, setRevenue] = useState<RevenueSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | number | null>(null);
-  const [cleanupMsg, setCleanupMsg] = useState<string | null>(null);
   const [newPhone, setNewPhone] = useState("");
   const [newReason, setNewReason] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState<number | "ALL">("ALL");
-  const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>({});
+
+  const [revenue, setRevenue] = useState<RevenueSummary | null>(null);
+  const [orderingMode, setOrderingMode] = useState<OrderingMode>(
+    normalizeOrderingMode(initialStoreStatus?.orderingMode),
+  );
+  const [statusNote, setStatusNote] = useState(initialStoreStatus?.statusNote ?? "");
+  const [savingStoreStatus, setSavingStoreStatus] = useState(false);
+  const [storeStatusMsg, setStoreStatusMsg] = useState<string | null>(null);
+
+  const [cleanupMsg, setCleanupMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(initialOrders.length === 0);
+  const [busyId, setBusyId] = useState<number | string | null>(null);
 
   const handleUnauthorized = useCallback(() => {
     router.push("/admin/login");
   }, [router]);
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
-      const [ordersRes, revRes, menuRes, blockRes] = await Promise.all([
+      const [ordersRes, revRes, menuRes, blockRes, storeRes] = await Promise.all([
         fetch("/api/admin/orders", { cache: "no-store" }),
         fetch("/api/admin/revenue", { cache: "no-store" }),
         fetch("/api/admin/menu-items", { cache: "no-store" }),
         fetch("/api/admin/blocked-phones", { cache: "no-store" }),
+        fetch("/api/admin/store-status", { cache: "no-store" }),
       ]);
 
-      if (ordersRes.status === 401 || revRes.status === 401 || menuRes.status === 401) {
+      if (
+        ordersRes.status === 401 ||
+        revRes.status === 401 ||
+        menuRes.status === 401 ||
+        blockRes.status === 401 ||
+        storeRes.status === 401
+      ) {
         handleUnauthorized();
         return;
       }
 
       if (ordersRes.ok) {
-        const d = await ordersRes.json();
-        setOrders(Array.isArray(d.orders) ? d.orders : Array.isArray(d) ? d : []);
+        const d = (await ordersRes.json()) as { orders?: AdminOrder[] } | AdminOrder[];
+        const list = Array.isArray(d) ? d : Array.isArray(d.orders) ? d.orders : [];
+        setOrders(list);
       }
+
       if (revRes.ok) {
-        const d = await revRes.json();
+        const d = (await revRes.json()) as { summary?: RevenueSummary } & RevenueSummary;
         setRevenue(d.summary ?? d ?? null);
       }
+
       if (menuRes.ok) {
-        const d = await menuRes.json();
-        const cats: CategoryRow[] = Array.isArray(d.categories) ? d.categories : [];
+        const d = (await menuRes.json()) as { categories?: CategoryRow[] };
+        const cats = Array.isArray(d.categories) ? d.categories : [];
         setCategories(cats);
         const drafts: Record<number, string> = {};
         for (const cat of cats) {
@@ -139,10 +206,28 @@ export function AdminDashboard() {
         }
         setPriceDrafts(drafts);
       }
+
       if (blockRes.ok) {
-        const d = await blockRes.json();
-        const list = d.blockedPhones ?? d.phones ?? d.items ?? d;
-        setBlockedPhones(Array.isArray(list) ? list : []);
+        const d = (await blockRes.json()) as {
+          phones?: BlockedPhoneRow[];
+          blockedPhones?: BlockedPhoneRow[];
+          items?: BlockedPhoneRow[];
+        } | BlockedPhoneRow[];
+        const list = Array.isArray(d)
+          ? d
+          : d.blockedPhones ?? d.phones ?? d.items ?? [];
+        setBlockedPhones(list);
+      }
+
+      if (storeRes.ok) {
+        const d = (await storeRes.json()) as {
+          store?: { orderingMode?: string; statusNote?: string | null };
+          orderingMode?: string;
+          statusNote?: string | null;
+        };
+        const storeObj = d.store ?? d;
+        setOrderingMode(normalizeOrderingMode(storeObj.orderingMode));
+        setStatusNote(storeObj.statusNote ?? "");
       }
     } catch {
       setError("載入後台資料失敗，請稍後再試。");
@@ -166,14 +251,17 @@ export function AdminDashboard() {
     () => orders.filter((o) => o.status !== "COMPLETED" && o.status !== "CANCELLED"),
     [orders],
   );
+
   const historyOrders = useMemo(
     () => orders.filter((o) => o.status === "COMPLETED" || o.status === "CANCELLED"),
     [orders],
   );
+
   const totalMenuCount = useMemo(
     () => categories.reduce((sum, c) => sum + (c.items?.length ?? 0), 0),
     [categories],
   );
+
   const visibleCategories = useMemo(
     () =>
       categoryFilter === "ALL"
@@ -182,8 +270,44 @@ export function AdminDashboard() {
     [categories, categoryFilter],
   );
 
-  async function updateOrderStatus(id: number | string, status: string) {
-    setBusyId(id);
+  async function handleSaveStoreStatus(nextMode: OrderingMode) {
+    setSavingStoreStatus(true);
+    setStoreStatusMsg(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/store-status", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderingMode: nextMode,
+          statusNote: statusNote.trim() || null,
+        }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        store?: { orderingMode?: string; statusNote?: string | null };
+      };
+      if (!res.ok) {
+        setError(data.error ?? "更新營業狀態失敗。");
+        return;
+      }
+      const savedMode = normalizeOrderingMode(data.store?.orderingMode ?? nextMode);
+      setOrderingMode(savedMode);
+      setStatusNote(data.store?.statusNote ?? statusNote.trim());
+      setStoreStatusMsg("已更新營業狀態。");
+    } catch {
+      setError("網路異常，更新營業狀態失敗。");
+    } finally {
+      setSavingStoreStatus(false);
+    }
+  }
+
+  async function updateOrderStatus(id: number, status: string) {
+    setBusyId(`order-${id}`);
     setError(null);
     try {
       const res = await fetch(`/api/admin/orders/${id}/status`, {
@@ -191,19 +315,56 @@ export function AdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
-      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setError(data.error ?? "更新訂單狀態失敗。");
         return;
       }
       await loadAll();
+    } catch {
+      setError("網路異常，更新訂單狀態失敗。");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleMarkNoShow(order: AdminOrder) {
+    setBusyId(`noshow-${order.id}`);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/blocked-phones", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: order.customerPhone,
+          reason: `訂單 #${order.id} 棄單／未取餐`,
+          incrementNoShow: true,
+          activateThreshold: 2,
+        }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? "記錄棄單失敗。");
+        return;
+      }
+      await loadAll();
+    } catch {
+      setError("網路異常，記錄棄單失敗。");
     } finally {
       setBusyId(null);
     }
   }
 
   async function toggleAvailability(item: MenuItemRow) {
-    setBusyId(item.id);
+    setBusyId(`avail-${item.id}`);
     setError(null);
     try {
       const res = await fetch(`/api/admin/menu-items/${item.id}`, {
@@ -211,12 +372,18 @@ export function AdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isAvailable: !item.isAvailable }),
       });
-      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setError(data.error ?? "更新上下架狀態失敗。");
         return;
       }
       await loadAll();
+    } catch {
+      setError("網路異常，更新上下架狀態失敗。");
     } finally {
       setBusyId(null);
     }
@@ -225,10 +392,10 @@ export function AdminDashboard() {
   async function savePrice(item: MenuItemRow) {
     const nextPrice = Number(priceDrafts[item.id]);
     if (!Number.isInteger(nextPrice) || nextPrice < 0) {
-      setError("價格必須為非負整數。");
+      setError("請輸入有效的整數價格。");
       return;
     }
-    setBusyId(item.id);
+    setBusyId(`price-${item.id}`);
     setError(null);
     try {
       const res = await fetch(`/api/admin/menu-items/${item.id}`, {
@@ -236,12 +403,18 @@ export function AdminDashboard() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ price: nextPrice }),
       });
-      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setError(data.error ?? "更新價格失敗。");
         return;
       }
       await loadAll();
+    } catch {
+      setError("網路異常，更新價格失敗。");
     } finally {
       setBusyId(null);
     }
@@ -250,16 +423,27 @@ export function AdminDashboard() {
   async function handleCleanup30Days() {
     setBusyId("cleanup");
     setCleanupMsg(null);
+    setError(null);
     try {
       const res = await fetch("/api/admin/orders/cleanup", { method: "POST" });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const count = data.deletedOrders ?? data.deletedCount ?? 0;
-        setCleanupMsg(`已清理 ${count} 筆 30 天前訂單`);
-        await loadAll();
-      } else {
-        setCleanupMsg(data.error ?? "清理失敗");
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
       }
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        deletedOrders?: number;
+        deletedCount?: number;
+      };
+      if (!res.ok) {
+        setCleanupMsg(data.error ?? "清理失敗。");
+        return;
+      }
+      const deleted = data.deletedOrders ?? data.deletedCount ?? 0;
+      setCleanupMsg(`已清理 ${deleted} 筆 30 天前訂單。`);
+      await loadAll();
+    } catch {
+      setCleanupMsg("網路異常，清理失敗。");
     } finally {
       setBusyId(null);
     }
@@ -274,34 +458,50 @@ export function AdminDashboard() {
       const res = await fetch("/api/admin/blocked-phones", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: newPhone.trim(), reason: newReason.trim() || undefined }),
+        body: JSON.stringify({
+          phone: newPhone.trim(),
+          reason: newReason.trim() || undefined,
+        }),
       });
-      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "加入黑名單失敗。");
+        setError(data.error ?? "封鎖電話失敗。");
         return;
       }
       setNewPhone("");
       setNewReason("");
       await loadAll();
+    } catch {
+      setError("網路異常，封鎖電話失敗。");
     } finally {
       setBusyId(null);
     }
   }
 
   async function handleUnblockPhone(id: number | string) {
-    setBusyId(id);
+    setBusyId(`unblock-${id}`);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/blocked-phones?id=${encodeURIComponent(String(id))}`, {
-        method: "DELETE",
-      });
-      const data = await res.json().catch(() => ({}));
+      const res = await fetch(
+        `/api/admin/blocked-phones?id=${encodeURIComponent(String(id))}`,
+        { method: "DELETE" },
+      );
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setError(data.error ?? "解除封鎖失敗。");
         return;
       }
       await loadAll();
+    } catch {
+      setError("網路異常，解除封鎖失敗。");
     } finally {
       setBusyId(null);
     }
@@ -312,450 +512,497 @@ export function AdminDashboard() {
     router.push("/admin/login");
   }
 
+  const modeBadgeLabel =
+    orderingMode === "OPEN"
+      ? "營業中"
+      : orderingMode === "PAUSED"
+        ? "暫不接單"
+        : "休息中";
+
   return (
-    <div className="min-h-screen bg-paper text-ink">
-      <header className="border-b border-line bg-paper/95 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
+    <div className="paper-texture min-h-screen bg-paper text-ink">
+      <header className="sticky top-0 z-20 border-b border-line bg-paper/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <img
               src="/logo.png"
               alt="富地食堂"
-              className="h-12 w-12 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+              className="h-10 w-10 rounded-full border border-line object-cover"
             />
             <div>
-              <p className="text-xs tracking-[0.22em] text-ink-muted">ADMIN CONSOLE</p>
-              <h1 className="font-serif-title mt-0.5 text-2xl font-bold tracking-[0.08em]">
-                富地食堂管理後台
-              </h1>
-              <p className="mt-0.5 text-xs text-ink-muted">
-                預設顯示即時訂單，可切換庫存管理、營業額與歷史訂單
+              <p className="text-[11px] tracking-[0.22em] text-ink-muted">
+                FOODIE ADMIN
               </p>
+              <h1 className="font-serif-title text-lg font-bold text-ink">
+                店家管理後台
+              </h1>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => void loadAll()}>
-              重新整理
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-sm border border-line bg-paper-deep px-2.5 py-1 text-xs text-ink">
+              目前狀態：{modeBadgeLabel}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loading || busyId !== null}
+              onClick={() => void loadAll()}
+            >
+              全部重新整理
             </Button>
-            <Button type="button" variant="seal" size="sm" onClick={() => void handleLogout()}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void handleLogout()}
+            >
               登出
             </Button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
-       <section className="rounded-sm border border-line bg-paper p-4">
-  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-    <div>
-      <p className="text-xs tracking-[0.2em] text-ink-muted">STORE STATUS</p>
-      <h2 className="font-serif-title text-lg font-bold">營業狀態操控</h2>
-    </div>
-    {storeStatusMsg && (
-      <span className="text-xs text-ink-muted">{storeStatusMsg}</span>
-    )}
-  </div>
-  <div className="flex flex-wrap items-center gap-2">
-    <Button
-      type="button"
-      size="sm"
-      variant={orderingMode === "OPEN" ? "seal" : "outline"}
-      disabled={savingStoreStatus}
-      onClick={() => void handleSaveStoreStatus("OPEN")}
-    >
-      營業中
-    </Button>
-    <Button
-      type="button"
-      size="sm"
-      variant={orderingMode === "PAUSED" ? "seal" : "outline"}
-      disabled={savingStoreStatus}
-      onClick={() => void handleSaveStoreStatus("PAUSED")}
-    >
-      暫不接單
-    </Button>
-    <Button
-      type="button"
-      size="sm"
-      variant={orderingMode === "CLOSED" ? "seal" : "outline"}
-      disabled={savingStoreStatus}
-      onClick={() => void handleSaveStoreStatus("CLOSED")}
-    >
-      休息中
-    </Button>
-    <Input
-      value={statusNote}
-      onChange={(e) => setStatusNote(e.target.value)}
-      placeholder="公告原因（例：晚餐已售完）"
-      className="w-60"
-    />
-  </div>
-</section>
-```
-        <nav className="flex flex-wrap gap-2">
-          {([
-            ["orders", `即時訂單 (${activeOrders.length})`],
-            ["inventory", `庫存管理 (${totalMenuCount})`],
-            ["revenue", "營業額"],
-            ["history", `歷史訂單 (${historyOrders.length})`],
-          ] as [TabKey, string][]).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setActiveTab(key)}
-              className={`rounded-sm px-4 py-2 text-xs font-medium transition ${
-                activeTab === key
-                  ? "bg-seal text-white"
-                  : "border border-line bg-paper-deep/60 text-ink hover:bg-paper-deep"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+        {usingDefaultPasscode && (
+          <div className="rounded-sm border border-seal/40 bg-paper-deep px-4 py-2.5 text-xs text-seal">
+            提醒：目前使用預設後台通關碼，正式上線前請務必在環境變數設定自訂的{" "}
+            <code>ADMIN_PASSCODE</code>。
+          </div>
+        )}
 
         {error && (
-          <div className="rounded-sm border border-seal/40 bg-[#fff6f5] px-4 py-3 text-sm text-seal">
+          <div className="rounded-sm border border-seal bg-paper-deep px-4 py-3 text-sm text-seal">
             {error}
           </div>
         )}
-        {loading && (
-          <Card>
-            <CardContent className="py-10 text-center text-sm text-ink-muted">
-              載入後台資料中...
-            </CardContent>
-          </Card>
-        )}
 
-        {!loading && activeTab === "orders" && (
-          <section className="space-y-6">
-            <div className="space-y-3">
-              <h2 className="font-serif-title text-lg font-bold tracking-[0.06em]">
-                即時訂單
-              </h2>
+        <section className="rounded-sm border border-line bg-paper p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs tracking-[0.2em] text-ink-muted">STORE STATUS</p>
+              <h2 className="font-serif-title text-lg font-bold">營業狀態操控</h2>
+            </div>
+            {storeStatusMsg && (
+              <span className="text-xs text-ink-muted">{storeStatusMsg}</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={orderingMode === "OPEN" ? "seal" : "outline"}
+              disabled={savingStoreStatus}
+              onClick={() => void handleSaveStoreStatus("OPEN")}
+            >
+              營業中
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={orderingMode === "PAUSED" ? "seal" : "outline"}
+              disabled={savingStoreStatus}
+              onClick={() => void handleSaveStoreStatus("PAUSED")}
+            >
+              暫不接單
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={orderingMode === "CLOSED" ? "seal" : "outline"}
+              disabled={savingStoreStatus}
+              onClick={() => void handleSaveStoreStatus("CLOSED")}
+            >
+              休息中
+            </Button>
+            <Input
+              value={statusNote}
+              onChange={(e) => setStatusNote(e.target.value)}
+              placeholder="公告原因（例：晚餐已售完）"
+              className="w-64"
+            />
+          </div>
+        </section>
+
+        <nav className="flex flex-wrap gap-2 border-b border-line pb-3">
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "orders" ? "seal" : "outline"}
+            onClick={() => setActiveTab("orders")}
+          >
+            即時訂單（{activeOrders.length}）
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "inventory" ? "seal" : "outline"}
+            onClick={() => setActiveTab("inventory")}
+          >
+            庫存管理（{totalMenuCount}）
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "revenue" ? "seal" : "outline"}
+            onClick={() => setActiveTab("revenue")}
+          >
+            營業額
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "history" ? "seal" : "outline"}
+            onClick={() => setActiveTab("history")}
+          >
+            歷史訂單（{historyOrders.length}）
+          </Button>
+        </nav>
+
+        {loading && orders.length === 0 && categories.length === 0 ? (
+          <div className="rounded-sm border border-line bg-paper p-8 text-center text-sm text-ink-muted">
+            載入後台資料中...
+          </div>
+        ) : activeTab === "orders" ? (
+          <div className="space-y-6">
+            <section className="space-y-3">
+              <h2 className="font-serif-title text-lg font-bold">進行中訂單</h2>
               {activeOrders.length === 0 ? (
-                <Card>
-                  <CardContent className="py-8 text-center text-sm text-ink-muted">
-                    目前沒有進行中的訂單。
-                  </CardContent>
-                </Card>
+                <div className="rounded-sm border border-line bg-paper p-6 text-sm text-ink-muted">
+                  目前沒有進行中的訂單。
+                </div>
               ) : (
-                activeOrders.map((order) => (
-                  <Card key={order.id}>
-                    <CardHeader>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-serif-title font-bold">
-                            #{order.orderNumber ?? order.id}
-                          </span>
-                          <span className="rounded-sm bg-paper-deep px-2 py-0.5 text-xs text-ink">
-                            {STATUS_LABEL[order.status] ?? order.status}
-                          </span>
-                          <span className="text-xs text-ink-muted">
-                            {order.type === "DELIVERY" ? "外送" : "自取"} · {order.customerName} · {order.customerPhone}
-                          </span>
+                <div className="grid gap-3">
+                  {activeOrders.map((order) => {
+                    const nextStatuses =
+                      NEXT_STATUSES_BY_TYPE[order.type]?.[order.status] ?? [];
+                    return (
+                      <article
+                        key={order.id}
+                        className="rounded-sm border border-line bg-paper p-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-2.5">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold">#{order.id}</span>
+                              <span className="rounded-sm bg-paper-deep px-2 py-0.5 text-xs">
+                                {order.type === "DELIVERY" ? "外送" : "自取"}
+                              </span>
+                              <span className="rounded-sm bg-seal px-2 py-0.5 text-xs text-paper">
+                                {ORDER_STATUS_LABEL[order.status] ?? order.status}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-sm text-ink">
+                              {order.customerName} · {order.customerPhone}
+                            </p>
+                            <p className="text-xs text-ink-muted">
+                              {order.type === "DELIVERY"
+                                ? `地址：${order.deliveryAddress ?? "-"}`
+                                : `取餐時間：${order.pickupTime ?? "-"}`}
+                              {order.lineUserId ? ` · LINE: ${order.lineUserId}` : ""}
+                            </p>
+                            {order.note && (
+                              <p className="mt-1 text-xs text-seal">備註：{order.note}</p>
+                            )}
+                          </div>
+                          <div className="text-right">
+                            <p className="font-bold text-ink">
+                              {formatMoney(order.totalAmount)}
+                            </p>
+                            <p className="text-xs text-ink-muted">
+                              小計 {formatMoney(order.subtotal)} / 運費{" "}
+                              {formatMoney(order.deliveryFee)}
+                            </p>
+                          </div>
                         </div>
-                        <span className="text-sm font-semibold text-seal">
-                          {formatPrice(order.totalAmount)}
-                        </span>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <ul className="space-y-1 text-sm text-ink">
-                        {order.items.map((it) => (
-                          <li key={it.id}>
-                            {getOrderItemName(it)} × {it.quantity}（{formatPrice(getOrderItemPrice(it))}）
-                          </li>
-                        ))}
-                      </ul>
-                      <div className="flex flex-wrap gap-2">
-                        {order.status === "PENDING" && (
+
+                        <ul className="my-2.5 space-y-1 text-sm">
+                          {order.items.map((item) => (
+                            <li key={item.id} className="flex justify-between">
+                              <span>
+                                {item.name} × {item.quantity}
+                              </span>
+                              <span className="text-ink-muted">
+                                {formatMoney(item.subtotal)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2">
+                          {nextStatuses.map((next) => (
+                            <Button
+                              key={next}
+                              type="button"
+                              size="sm"
+                              variant={next === "CANCELLED" ? "outline" : "seal"}
+                              disabled={busyId !== null}
+                              onClick={() => void updateOrderStatus(order.id, next)}
+                            >
+                              改為 {ORDER_STATUS_LABEL[next] ?? next}
+                            </Button>
+                          ))}
                           <Button
                             type="button"
-                            variant="outline"
                             size="sm"
-                            disabled={busyId === order.id}
-                            onClick={() => void updateOrderStatus(order.id, "PREPARING")}
+                            variant="outline"
+                            disabled={busyId !== null}
+                            onClick={() => void handleMarkNoShow(order)}
                           >
-                            接單製作
+                            記棄單一次
                           </Button>
-                        )}
-                        <Button
-                          type="button"
-                          variant="seal"
-                          size="sm"
-                          disabled={busyId === order.id}
-                          onClick={() => void updateOrderStatus(order.id, "COMPLETED")}
-                        >
-                          標記完成
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={busyId === order.id}
-                          onClick={() => void updateOrderStatus(order.id, "CANCELLED")}
-                        >
-                          取消
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))
-              )}
-            </div>
-
-            <Card>
-              <CardHeader>
-                <h3 className="font-serif-title text-base font-bold tracking-[0.06em]">
-                  棄單電話黑名單
-                </h3>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <form onSubmit={(e) => void handleBlockPhone(e)} className="flex flex-wrap gap-2">
-                  <div className="w-44">
-                    <Input
-                      value={newPhone}
-                      onChange={(e) => setNewPhone(e.target.value)}
-                      placeholder="電話號碼"
-                    />
-                  </div>
-                  <div className="min-w-[180px] flex-1">
-                    <Input
-                      value={newReason}
-                      onChange={(e) => setNewReason(e.target.value)}
-                      placeholder="備註原因（選填）"
-                    />
-                  </div>
-                  <Button type="submit" variant="seal" size="sm" disabled={busyId === "block"}>
-                    加入黑名單
-                  </Button>
-                </form>
-                <div className="divide-y divide-dashed divide-line/80 text-sm">
-                  {blockedPhones.length === 0 ? (
-                    <p className="py-2 text-xs text-ink-muted">目前沒有封鎖中的電話。</p>
-                  ) : (
-                    blockedPhones.map((b) => (
-                      <div key={b.id} className="flex items-center justify-between py-2">
-                        <span>
-                          {b.phone} {b.reason ? `— ${b.reason}` : ""}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={busyId === b.id}
-                          onClick={() => void handleUnblockPhone(b.id)}
-                          className="text-xs text-seal underline underline-offset-2"
-                        >
-                          解除封鎖
-                        </button>
-                      </div>
-                    ))
-                  )}
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
-              </CardContent>
-            </Card>
-          </section>
-        )}
+              )}
+            </section>
 
-        {!loading && activeTab === "inventory" && (
-          <section className="space-y-5">
-            <div className="flex flex-wrap gap-2">
-              <button
+            <section className="rounded-sm border border-line bg-paper p-4 space-y-3">
+              <h2 className="font-serif-title text-lg font-bold">棄單電話黑名單</h2>
+              <form
+                onSubmit={(e) => void handleBlockPhone(e)}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <Input
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="電話號碼（例：0912345678）"
+                  className="w-48"
+                />
+                <Input
+                  value={newReason}
+                  onChange={(e) => setNewReason(e.target.value)}
+                  placeholder="封鎖原因（選填）"
+                  className="w-64"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="seal"
+                  disabled={busyId !== null}
+                >
+                  加入黑名單
+                </Button>
+              </form>
+
+              {blockedPhones.length === 0 ? (
+                <p className="text-xs text-ink-muted">目前沒有封鎖電話紀錄。</p>
+              ) : (
+                <div className="divide-y divide-line text-sm">
+                  {blockedPhones.map((row) => (
+                    <div
+                      key={String(row.id)}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <div>
+                        <span className="font-medium">{row.phone}</span>
+                        {typeof row.noShowCount === "number" && (
+                          <span className="ml-2 text-xs text-ink-muted">
+                            棄單 {row.noShowCount} 次
+                          </span>
+                        )}
+                        {row.reason && (
+                          <span className="ml-2 text-xs text-seal">
+                            （{row.reason}）
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId !== null}
+                        onClick={() => void handleUnblockPhone(row.id)}
+                      >
+                        解除
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : activeTab === "inventory" ? (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
                 type="button"
+                size="sm"
+                variant={categoryFilter === "ALL" ? "seal" : "outline"}
                 onClick={() => setCategoryFilter("ALL")}
-                className={`rounded-sm px-3 py-1.5 text-xs font-medium ${
-                  categoryFilter === "ALL"
-                    ? "bg-ink text-paper"
-                    : "border border-line bg-paper text-ink-muted hover:text-ink"
-                }`}
               >
                 全部分類
-              </button>
+              </Button>
               {categories.map((cat) => (
-                <button
+                <Button
                   key={cat.id}
                   type="button"
+                  size="sm"
+                  variant={categoryFilter === cat.id ? "seal" : "outline"}
                   onClick={() => setCategoryFilter(cat.id)}
-                  className={`rounded-sm px-3 py-1.5 text-xs font-medium ${
-                    categoryFilter === cat.id
-                      ? "bg-ink text-paper"
-                      : "border border-line bg-paper text-ink-muted hover:text-ink"
-                  }`}
                 >
                   {cat.name}
-                </button>
+                </Button>
               ))}
             </div>
 
-            {visibleCategories.length === 0 ? (
-              <Card>
-                <CardContent className="py-8 text-center text-sm text-ink-muted">
-                  找不到餐點庫存資料。
-                </CardContent>
-              </Card>
-            ) : (
-              visibleCategories.map((cat) => (
-                <div key={cat.id} className="space-y-3">
-                  <div className="flex items-baseline justify-between border-b border-line pb-2">
-                    <h2 className="font-serif-title text-lg font-bold tracking-[0.06em]">
-                      {cat.name}
-                    </h2>
-                    <span className="text-xs text-ink-muted">{cat.items.length} 品</span>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {cat.items.map((item) => (
-                      <Card key={item.id}>
-                        <CardContent className="space-y-3 py-4">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <p className="text-sm font-medium text-ink">{item.name}</p>
-                              <p className="mt-0.5 text-xs font-semibold text-seal">
-                                {formatPrice(item.price)}
-                              </p>
-                            </div>
-                            <span
-                              className={`rounded-sm px-2 py-0.5 text-xs ${
-                                item.isAvailable
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-paper-deep text-ink-muted"
-                              }`}
-                            >
-                              {item.isAvailable ? "供應中" : "已售完"}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <div className="w-24">
-                              <Input
-                                type="number"
-                                value={priceDrafts[item.id] ?? String(item.price)}
-                                onChange={(e) =>
-                                  setPriceDrafts((prev) => ({
-                                    ...prev,
-                                    [item.id]: e.target.value,
-                                  }))
-                                }
-                              />
-                            </div>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={busyId === item.id}
-                              onClick={() => void savePrice(item)}
-                            >
-                              存價
-                            </Button>
-                            <Button
-                              type="button"
-                              variant={item.isAvailable ? "ghost" : "seal"}
-                              size="sm"
-                              disabled={busyId === item.id}
-                              onClick={() => void toggleAvailability(item)}
-                            >
-                              {item.isAvailable ? "售完" : "上架"}
-                            </Button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
+            {visibleCategories.map((cat) => (
+              <div
+                key={cat.id}
+                className="rounded-sm border border-line bg-paper p-4 space-y-2.5"
+              >
+                <h2 className="font-serif-title text-base font-bold">
+                  {cat.name}（{cat.items?.length ?? 0}）
+                </h2>
+                <div className="divide-y divide-line">
+                  {(cat.items ?? []).map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium">{item.name}</span>
+                        <span
+                          className={`rounded-sm px-2 py-0.5 text-xs ${
+                            item.isAvailable
+                              ? "bg-paper-deep text-ink"
+                              : "bg-seal/15 text-seal"
+                          }`}
+                        >
+                          {item.isAvailable ? "供應中" : "已售完"}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          type="number"
+                          value={priceDrafts[item.id] ?? String(item.price)}
+                          onChange={(e) =>
+                            setPriceDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          className="w-24"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busyId !== null}
+                          onClick={() => void savePrice(item)}
+                        >
+                          改價
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={item.isAvailable ? "outline" : "seal"}
+                          disabled={busyId !== null}
+                          onClick={() => void toggleAvailability(item)}
+                        >
+                          {item.isAvailable ? "設為售完" : "恢復供應"}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))
-            )}
+              </div>
+            ))}
           </section>
-        )}
-
-        {!loading && activeTab === "revenue" && (
-          <section className="grid gap-4 sm:grid-cols-3">
-            <Card>
-              <CardContent className="py-5">
-                <p className="text-xs tracking-[0.14em] text-ink-muted">今日營業額</p>
-                <p className="font-serif-title mt-2 text-2xl font-bold text-seal">
-                  {formatPrice(revenue?.today ?? 0)}
+        ) : activeTab === "revenue" ? (
+          <section className="rounded-sm border border-line bg-paper p-5 space-y-4">
+            <h2 className="font-serif-title text-lg font-bold">營業額總覽</h2>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-sm border border-line bg-paper-deep p-4">
+                <p className="text-xs text-ink-muted">今日有效營業額</p>
+                <p className="mt-1 text-xl font-bold">
+                  {formatMoney(revenue?.todayAmount)}
                 </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="py-5">
-                <p className="text-xs tracking-[0.14em] text-ink-muted">近 7 天營業額</p>
-                <p className="font-serif-title mt-2 text-2xl font-bold text-seal">
-                  {formatPrice(revenue?.last7Days ?? 0)}
+                <p className="text-xs text-ink-muted">
+                  {revenue?.todayCount ?? 0} 筆
                 </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="py-5">
-                <p className="text-xs tracking-[0.14em] text-ink-muted">近 30 天營業額</p>
-                <p className="font-serif-title mt-2 text-2xl font-bold text-seal">
-                  {formatPrice(revenue?.last30Days ?? 0)}
+              </div>
+              <div className="rounded-sm border border-line bg-paper-deep p-4">
+                <p className="text-xs text-ink-muted">近 7 天有效營業額</p>
+                <p className="mt-1 text-xl font-bold">
+                  {formatMoney(revenue?.weekAmount)}
                 </p>
-                <p className="mt-2 text-xs text-ink-muted">
-                  自取 {revenue?.pickupCount ?? 0} 單 · 外送 {revenue?.deliveryCount ?? 0} 單 · 共 {revenue?.orderCount30Days ?? 0} 單
+                <p className="text-xs text-ink-muted">
+                  {revenue?.weekCount ?? 0} 筆
                 </p>
-              </CardContent>
-            </Card>
+              </div>
+              <div className="rounded-sm border border-line bg-paper-deep p-4">
+                <p className="text-xs text-ink-muted">近 30 天有效營業額</p>
+                <p className="mt-1 text-xl font-bold">
+                  {formatMoney(revenue?.monthAmount)}
+                </p>
+                <p className="text-xs text-ink-muted">
+                  {revenue?.monthCount ?? 0} 筆 · 均單{" "}
+                  {formatMoney(revenue?.avgOrderValue)}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-6 text-sm text-ink-muted">
+              <span>自取小計：{formatMoney(revenue?.pickupAmount)}</span>
+              <span>外送小計：{formatMoney(revenue?.deliveryAmount)}</span>
+            </div>
           </section>
-        )}
-
-        {!loading && activeTab === "history" && (
+        ) : (
           <section className="space-y-4">
-            <Card>
-              <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
-                <div>
-                  <h2 className="font-serif-title text-base font-bold tracking-[0.06em]">
-                    歷史訂單與清理
-                  </h2>
-                  <p className="mt-0.5 text-xs text-ink-muted">
-                    清理 30 天前的歷史訂單以釋放資料庫空間
-                  </p>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-line bg-paper p-4">
+              <div>
+                <h2 className="font-serif-title text-lg font-bold">歷史訂單</h2>
+                <p className="text-xs text-ink-muted">
+                  可清理 30 天前已結案或已取消的訂單。
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {cleanupMsg && (
+                  <span className="text-xs text-ink-muted">{cleanupMsg}</span>
+                )}
                 <Button
                   type="button"
-                  variant="seal"
                   size="sm"
-                  disabled={busyId === "cleanup"}
+                  variant="outline"
+                  disabled={busyId !== null}
                   onClick={() => void handleCleanup30Days()}
                 >
                   清理 30 天前訂單
                 </Button>
-              </CardContent>
-            </Card>
-
-            {cleanupMsg && (
-              <div className="rounded-sm border border-line bg-paper-deep/60 px-4 py-3 text-sm text-ink">
-                {cleanupMsg}
               </div>
-            )}
+            </div>
 
-            <div className="space-y-2">
-              {historyOrders.length === 0 ? (
-                <Card>
-                  <CardContent className="py-8 text-center text-sm text-ink-muted">
-                    目前沒有歷史訂單。
-                  </CardContent>
-                </Card>
-              ) : (
-                historyOrders.map((order) => (
-                  <Card key={order.id}>
-                    <CardContent className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-serif-title font-bold">
-                          #{order.orderNumber ?? order.id}
-                        </span>
-                        <span className="rounded-sm bg-paper-deep px-2 py-0.5 text-xs text-ink-muted">
-                          {STATUS_LABEL[order.status] ?? order.status}
-                        </span>
-                        <span className="text-xs text-ink-muted">
-                          {order.customerName} · {order.customerPhone}
+            {historyOrders.length === 0 ? (
+              <div className="rounded-sm border border-line bg-paper p-6 text-sm text-ink-muted">
+                目前沒有歷史訂單。
+              </div>
+            ) : (
+              <div className="grid gap-3">
+                {historyOrders.map((order) => (
+                  <article
+                    key={order.id}
+                    className="rounded-sm border border-line bg-paper p-4 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold">#{order.id}</span> ·{" "}
+                        {order.customerName}（{order.customerPhone}）·{" "}
+                        <span className="text-ink-muted">
+                          {ORDER_STATUS_LABEL[order.status] ?? order.status}
                         </span>
                       </div>
-                      <span className="font-semibold text-seal">
-                        {formatPrice(order.totalAmount)}
+                      <span className="font-bold">
+                        {formatMoney(order.totalAmount)}
                       </span>
-                    </CardContent>
-                  </Card>
-                ))
-              )}
-            </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
         )}
       </main>
