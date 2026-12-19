@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -57,7 +57,7 @@ function formatTime(raw: string) {
   });
 }
 
-export default function OrderProgressPage() {
+function OrderProgressContent() {
   const params = useParams<{ id: string }>();
   const orderId = params?.id ?? "";
 
@@ -297,5 +297,19 @@ export default function OrderProgressPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function OrderProgressPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-paper px-4 py-10 text-center text-sm text-ink-muted">
+          正在載入訂單進度...
+        </div>
+      }
+    >
+      <OrderProgressContent />
+    </Suspense>
   );
 }
