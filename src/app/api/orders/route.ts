@@ -1,23 +1,21 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { calculateOrderTotals } from "@/lib/pricing";
-import { notifyOrderViaLine } from "@/lib/line-push";
+import { calculateOrderTotals, normalizeDeliveryFee } from "@/lib/pricing";
 import {
   buildOrderCreatedNotification,
   formatOrderSummary,
 } from "@/lib/order-summary";
-import type { OrderType } from "@prisma/client";
+import { notifyOrderViaLine } from "@/lib/line-push";
 
-const DELIVERY_MIN_SUBTOTAL = 300;
-const DELIVERY_FEE = 0;
-const VERIFY_AMOUNT_THRESHOLD = 500;
-const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const RATE_LIMIT_MAX_ORDERS = 4;
+type OrderTypeInput = "PICKUP" | "DELIVERY";
 
-const rateLimitStore = new Map<string, number[]>();
+interface OrderItemInput {
+  menuItemId: number;
+  quantity: number;
+}
 
-type CreateOrderBody = {
-  type?: OrderType;
+interface CreateOrderBody {
+  type?: OrderTypeInput;
   customerName?: string;
   customerPhone?: string;
   deliveryAddress?: string;
@@ -25,31 +23,32 @@ type CreateOrderBody = {
   note?: string;
   lineUserId?: string;
   website?: string; // honeypot
-  totalAmount?: number;
-  items?: Array<{ menuItemId?: number; quantity?: number }>;
-};
+  items?: OrderItemInput[];
+}
 
-function badRequest(message: string, status = 400) {
-  return NextResponse.json({ error: message }, { status });
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const RATE_LIMIT_MAX_ORDERS = 3;
+const HIGH_RISK_AMOUNT_THRESHOLD = 1500;
+
+function normalizePhone(raw: string): string {
+  return raw.replace(/[\s-]/g, "").trim();
+}
+
+function isValidTaiwanMobile(phone: string): boolean {
+  return /^09\d{8}$/.test(phone);
 }
 
 function getClientIp(request: Request): string {
   const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0]?.trim() || "unknown";
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
   return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
-function checkRateLimit(key: string, now: number): boolean {
-  const history = (rateLimitStore.get(key) ?? []).filter(
-    (ts) => now - ts < RATE_LIMIT_WINDOW_MS,
-  );
-  if (history.length >= RATE_LIMIT_MAX_ORDERS) {
-    rateLimitStore.set(key, history);
-    return false;
-  }
-  history.push(now);
-  rateLimitStore.set(key, history);
-  return true;
+function badRequest(message: string, status = 400) {
+  return NextResponse.json({ error: message }, { status });
 }
 
 export async function POST(request: Request) {
@@ -60,167 +59,248 @@ export async function POST(request: Request) {
     return badRequest("無效的 JSON 格式。");
   }
 
-  if (body.website && body.website.trim().length > 0) {
-    return badRequest("偵測到異常提交，請重新整理後再試。");
+  // 1. Honeypot 防機器人
+  if (typeof body.website === "string" && body.website.trim().length > 0) {
+    return badRequest("無法建立訂單。", 400);
   }
 
   const type = body.type;
   if (type !== "PICKUP" && type !== "DELIVERY") {
-    return badRequest("取餐方式必須是 PICKUP 或 DELIVERY。");
+    return badRequest("請選擇有效的取餐方式（PICKUP 或 DELIVERY）。");
   }
 
-  const customerName = body.customerName?.trim();
-  const rawPhone = body.customerPhone?.trim() ?? "";
-  const normalizedPhone = rawPhone.replace(/[-\s]/g, "");
-  const deliveryAddress = body.deliveryAddress?.trim();
-  const pickupTime = body.pickupTime?.trim();
-  const note = body.note?.trim();
-  const lineUserId = body.lineUserId?.trim();
+  const customerName = body.customerName?.trim() ?? "";
+  if (!customerName) {
+    return badRequest("請填寫聯絡人姓名。");
+  }
 
-  if (!customerName || customerName.length < 2) {
-    return badRequest("請填寫有效的聯絡人姓名。");
+  const normalizedPhone = normalizePhone(body.customerPhone ?? "");
+  if (!isValidTaiwanMobile(normalizedPhone)) {
+    return badRequest("請填寫有效的台灣手機號碼（09 開頭共 10 碼）。");
   }
-  if (!/^09\d{8}$/.test(normalizedPhone)) {
-    return badRequest("請輸入有效的台灣手機號碼（09 開頭共 10 碼）。");
-  }
-  if (type === "DELIVERY" && (!deliveryAddress || deliveryAddress.length < 5)) {
-    return badRequest("外送訂單請填寫完整外送地址。");
+
+  const deliveryAddress = body.deliveryAddress?.trim() ?? "";
+  const pickupTime = body.pickupTime?.trim() ?? "";
+  const rawNote = body.note?.trim() ?? "";
+  const lineUserId = body.lineUserId?.trim() || null;
+
+  if (type === "DELIVERY" && !deliveryAddress) {
+    return badRequest("外送訂單請填寫送達地址。");
   }
   if (type === "PICKUP" && !pickupTime) {
     return badRequest("自取訂單請填寫預計取餐時間。");
   }
 
-  const blocked = await prisma.blockedPhone.findUnique({
-    where: { phone: normalizedPhone },
-  });
-  if (blocked?.isActive) {
-    return badRequest("此電話目前無法使用線上訂餐，請洽店家。", 403);
-  }
-
-  const clientIp = getClientIp(request);
-  const now = Date.now();
-  if (!checkRateLimit(`ip:${clientIp}`, now) || !checkRateLimit(`phone:${normalizedPhone}`, now)) {
-    return badRequest("短時間內下單次數過多，請稍後再試或直接來電訂餐。", 429);
-  }
-
   const rawItems = Array.isArray(body.items) ? body.items : [];
-  if (rawItems.length === 0) return badRequest("購物車是空的，請先選擇餐點。");
-
-  const normalizedItems = rawItems.map((item) => ({
-    menuItemId: Number(item.menuItemId),
-    quantity: Number(item.quantity),
-  }));
-
-  for (const item of normalizedItems) {
-    if (!Number.isInteger(item.menuItemId) || item.menuItemId <= 0) {
-      return badRequest("餐點資料不正確。");
-    }
-    if (!Number.isInteger(item.quantity) || item.quantity <= 0 || item.quantity > 20) {
-      return badRequest("單項餐點數量不正確（1-20）。");
-    }
+  if (rawItems.length === 0) {
+    return badRequest("購物車不能為空。");
   }
 
-  const menuItemIds = [...new Set(normalizedItems.map((i) => i.menuItemId))];
-  const menuItems = await prisma.menuItem.findMany({
-    where: { id: { in: menuItemIds }, isAvailable: true },
-    select: { id: true, name: true, price: true },
-  });
-
-  if (menuItems.length !== menuItemIds.length) {
-    return badRequest("部分餐點不存在或目前未上架，請重新整理菜單後再試。");
+  const mergedQty = new Map<number, number>();
+  for (const row of rawItems) {
+    const id = Number(row?.menuItemId);
+    const qty = Number(row?.quantity);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(qty) || qty <= 0) {
+      return badRequest("購物車品項格式不正確。");
+    }
+    mergedQty.set(id, (mergedQty.get(id) ?? 0) + qty);
   }
 
-  const menuMap = new Map(menuItems.map((m) => [m.id, m]));
-  const orderItemsData = normalizedItems.map((item) => {
-    const menu = menuMap.get(item.menuItemId)!;
-    return {
-      menuItemId: menu.id,
-      name: menu.name,
-      price: menu.price,
-      quantity: item.quantity,
-      subtotal: menu.price * item.quantity,
+  try {
+    // 2. 營業狀態守衛
+    const store = await prisma.storeConfig.findUnique({
+      where: { id: 1 },
+    });
+    const storeRow = store as
+      | (typeof store & {
+          orderingMode?: string | null;
+          statusNote?: string | null;
+        })
+      | null;
+    const orderingMode = storeRow?.orderingMode ?? "OPEN";
+    if (orderingMode !== "OPEN") {
+      const label = orderingMode === "PAUSED" ? "暫不接單" : "休息中";
+      const reason = storeRow?.statusNote ? `（${storeRow.statusNote}）` : "";
+      return badRequest(`目前${label}${reason}，暫時無法建立訂單。`, 409);
+    }
+
+    // 3. 黑名單檢查
+    const blocked = await prisma.blockedPhone.findFirst({
+      where: {
+        phone: normalizedPhone,
+        isActive: true,
+      },
+      select: { id: true, reason: true },
+    });
+    if (blocked) {
+      return badRequest("此電話目前無法使用線上點餐，請聯繫店家。", 403);
+    }
+
+    // 4. 頻率限制（10 分鐘內最多 3 筆）
+    const windowStart = new Date(Date.now() - RATE_LIMIT_WINDOW_MS);
+    const recentPhoneOrders = await prisma.order.count({
+      where: {
+        customerPhone: normalizedPhone,
+        createdAt: { gte: windowStart },
+      },
+    });
+    if (recentPhoneOrders >= RATE_LIMIT_MAX_ORDERS) {
+      return badRequest("下單過於頻繁，請稍後再試。", 429);
+    }
+
+    const clientIp = getClientIp(request);
+    if (clientIp !== "unknown") {
+      const recentIpCount = await prisma.order.count({
+        where: {
+          createdAt: { gte: windowStart },
+          note: { contains: `[IP:${clientIp}]` },
+        },
+      });
+      if (recentIpCount >= RATE_LIMIT_MAX_ORDERS * 2) {
+        return badRequest("下單過於頻繁，請稍後再試。", 429);
+      }
+    }
+
+    // 5. 查詢餐點並驗算金額（不信任前端價格與 totalAmount）
+    const itemIds = Array.from(mergedQty.keys());
+    const dbItems = await prisma.menuItem.findMany({
+      where: { id: { in: itemIds } },
+      select: {
+        id: true,
+        name: true,
+        price: true,
+        isAvailable: true,
+      },
+    });
+
+    if (dbItems.length !== itemIds.length) {
+      return badRequest("部分餐點不存在，請重新整理菜單。");
+    }
+
+    const unavailable = dbItems.filter((i) => !i.isAvailable);
+    if (unavailable.length > 0) {
+      return badRequest(
+        `以下餐點目前已售完：${unavailable.map((i) => i.name).join("、")}`,
+      );
+    }
+
+    const orderItemsData = dbItems.map((dbItem) => {
+      const quantity = mergedQty.get(dbItem.id) ?? 1;
+      const subtotal = dbItem.price * quantity;
+      return {
+        menuItemId: dbItem.id,
+        name: dbItem.name,
+        price: dbItem.price,
+        quantity,
+        subtotal,
+      };
+    });
+
+    const subtotal = orderItemsData.reduce((sum, i) => sum + i.subtotal, 0);
+
+    // 6. 北港鎮內滿 300 免運；北港鎮外不套用 300 門檻，交由老闆確認是否外送
+    const isBeigangDelivery =
+      type === "DELIVERY" && deliveryAddress.includes("北港");
+    const isOutsideBeigangDelivery =
+      type === "DELIVERY" && !isBeigangDelivery;
+
+    if (isBeigangDelivery && subtotal < 300) {
+      return badRequest(
+        `北港鎮外送需滿 NT$300（目前小計 NT$${subtotal}）。`,
+      );
+    }
+
+    const baseDeliveryFee =
+      type === "PICKUP"
+        ? 0
+        : isBeigangDelivery
+          ? 0
+          : normalizeDeliveryFee(store?.deliveryFee);
+
+    const totals = calculateOrderTotals({
+      type,
+      subtotal,
+      deliveryFee: baseDeliveryFee,
+    });
+
+    const flags: string[] = [];
+    if (isOutsideBeigangDelivery) {
+      flags.push("[北港鎮外-待老闆確認外送與運費]");
+    }
+    if (totals.totalAmount >= HIGH_RISK_AMOUNT_THRESHOLD) {
+      flags.push("[大額單提醒]");
+    }
+    if (clientIp !== "unknown") {
+      flags.push(`[IP:${clientIp}]`);
+    }
+
+    const finalNote = [flags.join(" "), rawNote].filter(Boolean).join(" ") || null;
+
+    const order = await prisma.order.create({
+      data: {
+        type,
+        status: "PENDING",
+        customerName,
+        customerPhone: normalizedPhone,
+        deliveryAddress: type === "DELIVERY" ? deliveryAddress : null,
+        pickupTime: type === "PICKUP" ? pickupTime : null,
+        note: finalNote,
+        lineUserId,
+        subtotal: totals.subtotal,
+        deliveryFee: totals.deliveryFee,
+        totalAmount: totals.totalAmount,
+        items: {
+          create: orderItemsData,
+        },
+      },
+      include: {
+        items: true,
+      },
+    });
+
+    const summaryInput = {
+      orderId: order.id,
+      type: order.type,
+      status: order.status,
+      customerName: order.customerName,
+      customerPhone: order.customerPhone,
+      deliveryAddress: order.deliveryAddress,
+      pickupTime: order.pickupTime,
+      note: order.note,
+      subtotal: order.subtotal,
+      deliveryFee: order.deliveryFee,
+      totalAmount: order.totalAmount,
+      lineUserId: order.lineUserId,
+      items: order.items.map((i) => ({
+        name: i.name,
+        quantity: i.quantity,
+        price: i.price,
+        subtotal: i.subtotal,
+      })),
     };
-  });
 
-  const totals = calculateOrderTotals(
-    orderItemsData.map((i) => ({ price: i.price, quantity: i.quantity })),
-    type,
-    DELIVERY_FEE,
-  );
+    const summary = formatOrderSummary(summaryInput);
+    const notification = buildOrderCreatedNotification(summaryInput);
 
-  if (type === "DELIVERY" && totals.subtotal < DELIVERY_MIN_SUBTOTAL) {
-    return badRequest(
-      `北港鎮外送需滿 NT$${DELIVERY_MIN_SUBTOTAL}（目前小計 NT$${totals.subtotal}）。`,
+    await notifyOrderViaLine({
+      customerLineUserId: order.lineUserId,
+      text: notification.text,
+    });
+
+    return NextResponse.json(
+      {
+        order,
+        summary,
+        notification,
+        needsOwnerDeliveryConfirmation: isOutsideBeigangDelivery,
+      },
+      { status: 201 },
+    );
+  } catch (err) {
+    console.error("[POST /api/orders]", err);
+    return NextResponse.json(
+      { error: "建立訂單失敗，請稍後再試。" },
+      { status: 500 },
     );
   }
-
-  const verificationReasons: string[] = [];
-  if (type === "DELIVERY") verificationReasons.push("外送訂單");
-  if (totals.subtotal >= VERIFY_AMOUNT_THRESHOLD) {
-    verificationReasons.push(`金額滿 NT$${VERIFY_AMOUNT_THRESHOLD}`);
-  }
-  const needsVerification = verificationReasons.length > 0;
-  const mergedNote = needsVerification
-    ? `[需確認:${verificationReasons.join("、")}]${note ? ` ${note}` : ""}`
-    : note || null;
-
-  const order = await prisma.order.create({
-    data: {
-      type,
-      status: "PENDING",
-      customerName,
-      customerPhone: normalizedPhone,
-      deliveryAddress: type === "DELIVERY" ? deliveryAddress! : null,
-      pickupTime: type === "PICKUP" ? pickupTime! : null,
-      note: mergedNote,
-      subtotal: totals.subtotal,
-      deliveryFee: 0,
-      totalAmount: totals.subtotal,
-      lineUserId: lineUserId || null,
-      items: { create: orderItemsData },
-    },
-    include: { items: true },
-  });
-
-  const summaryInput = {
-    orderId: order.id,
-    type: order.type,
-    status: order.status,
-    customerName: order.customerName,
-    customerPhone: order.customerPhone,
-    deliveryAddress: order.deliveryAddress,
-    pickupTime: order.pickupTime,
-    note: order.note,
-    subtotal: order.subtotal,
-    deliveryFee: order.deliveryFee,
-    totalAmount: order.totalAmount,
-    lineUserId: order.lineUserId,
-    items: order.items.map((i) => ({
-      name: i.name,
-      quantity: i.quantity,
-      price: i.price,
-      subtotal: i.subtotal,
-    })),
-  };
-
-  const summary = formatOrderSummary(summaryInput);
-  const notification = buildOrderCreatedNotification(summaryInput);
-
-  await notifyOrderViaLine({
-    customerLineUserId: order.lineUserId,
-    text: notification.text,
-  });
-
-  return NextResponse.json(
-    {
-      order,
-      summary,
-      notification,
-      verification: {
-        needsVerification,
-        reasons: verificationReasons,
-      },
-    },
-    { status: 201 },
-  );
 }
