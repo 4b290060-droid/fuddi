@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,27 +11,28 @@ import {
   useCartStore,
 } from "@/store/cart-store";
 import { getBusinessHoursStatus } from "@/lib/business-hours";
-import { formatPrice, normalizeDeliveryFee } from "@/lib/pricing";
+import { formatPrice } from "@/lib/pricing";
 
-const BEIGANG_MIN_DELIVERY = 300;
+const DELIVERY_MIN_SUBTOTAL = 300;
+const DELIVERY_FEE = 0;
 
-export interface MenuItemDTO {
+type MenuItemDTO = {
   id: number;
   name: string;
-  description: string | null;
   price: number;
-  imageUrl: string | null;
   isAvailable: boolean;
   categoryId?: number;
-}
+  description?: string | null;
+  imageUrl?: string | null;
+};
 
-export interface CategoryDTO {
+type CategoryDTO = {
   id: number;
   name: string;
   items: MenuItemDTO[];
-}
+};
 
-export interface StoreConfigDTO {
+type StoreConfigDTO = {
   name: string;
   address: string;
   phone: string;
@@ -38,14 +40,14 @@ export interface StoreConfigDTO {
   deliveryFee: number;
   orderingMode?: string;
   statusNote?: string | null;
-}
+};
 
-interface MenuPageProps {
+type MenuPageProps = {
   store: StoreConfigDTO;
   categories: CategoryDTO[];
-}
+};
 
-interface CreatedOrderResponse {
+type CreatedOrderResponse = {
   order: {
     id: number;
     type: "PICKUP" | "DELIVERY";
@@ -53,10 +55,8 @@ interface CreatedOrderResponse {
     subtotal: number;
     deliveryFee: number;
     totalAmount: number;
-    note?: string | null;
   };
   summary: string;
-  needsOwnerDeliveryConfirmation?: boolean;
   notification?: {
     linePush?: {
       attempted: boolean;
@@ -64,7 +64,7 @@ interface CreatedOrderResponse {
       reason?: string;
     };
   };
-}
+};
 
 declare global {
   interface Window {
@@ -75,12 +75,6 @@ declare global {
       getProfile: () => Promise<{ userId: string; displayName?: string }>;
     };
   }
-}
-
-function getInitialQueryLineUserId(): string | null {
-  if (typeof window === "undefined") return null;
-  const id = new URLSearchParams(window.location.search).get("lineUserId")?.trim();
-  return id || null;
 }
 
 export function MenuPage({ store, categories }: MenuPageProps) {
@@ -100,12 +94,9 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [pickupTime, setPickupTime] = useState("盡快");
+  const [pickupTime, setPickupTime] = useState("");
   const [note, setNote] = useState("");
-  const [website, setWebsite] = useState(""); // honeypot
-  const [lineUserId, setLineUserId] = useState<string | null>(() =>
-    getInitialQueryLineUserId(),
-  );
+  const [lineUserId, setLineUserId] = useState<string | null>(null);
   const [liffStatus, setLiffStatus] = useState<"idle" | "ready" | "fallback">("idle");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -118,7 +109,9 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     let cancelled = false;
     let intervalId: ReturnType<typeof setInterval> | undefined;
 
-    const idFromQuery = getInitialQueryLineUserId();
+    const params = new URLSearchParams(window.location.search);
+    const idFromQuery = params.get("lineUserId")?.trim();
+
     const msToNextMinute = 60_000 - (Date.now() % 60_000);
     const timeoutId = setTimeout(() => {
       if (cancelled) return;
@@ -132,6 +125,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       const liffId = process.env.NEXT_PUBLIC_LIFF_ID?.trim();
       if (!liffId || !window.liff) {
         if (!cancelled) {
+          if (idFromQuery) setLineUserId(idFromQuery);
           setLiffStatus("fallback");
         }
         return;
@@ -146,10 +140,12 @@ export function MenuPage({ store, categories }: MenuPageProps) {
             setLiffStatus("ready");
           }
         } else if (!cancelled) {
+          if (idFromQuery) setLineUserId(idFromQuery);
           setLiffStatus("ready");
         }
       } catch {
         if (!cancelled) {
+          if (idFromQuery) setLineUserId(idFromQuery);
           setLiffStatus("fallback");
         }
       }
@@ -164,25 +160,11 @@ export function MenuPage({ store, categories }: MenuPageProps) {
 
   const subtotal = getCartSubtotal(items);
   const cartCount = getCartCount(items);
-
-  const trimmedAddress = deliveryAddress.trim();
-  const isBeigangDelivery =
-    orderType === "DELIVERY" && trimmedAddress.includes("北港");
-  const isOutsideBeigangDelivery =
-    orderType === "DELIVERY" &&
-    trimmedAddress.length > 0 &&
-    !trimmedAddress.includes("北港");
-
-  const isDeliveryBelowMin = isBeigangDelivery && subtotal < BEIGANG_MIN_DELIVERY;
-  const remainingForDelivery = Math.max(0, BEIGANG_MIN_DELIVERY - subtotal);
-
-  const deliveryFee =
-    orderType === "PICKUP"
-      ? 0
-      : isBeigangDelivery
-        ? 0
-        : normalizeDeliveryFee(store.deliveryFee);
-  const total = subtotal + deliveryFee;
+  const deliveryFee = DELIVERY_FEE;
+  const total = subtotal;
+  const isDeliveryBelowMin =
+    orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL;
+  const remainingForDelivery = Math.max(0, DELIVERY_MIN_SUBTOTAL - subtotal);
 
   const orderingMode = store.orderingMode ?? "OPEN";
   const isOrderingClosed = orderingMode !== "OPEN";
@@ -229,14 +211,9 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       return;
     }
 
-    if (orderType === "DELIVERY" && !trimmedAddress) {
-      setError("外送訂單請填寫送達地址。");
-      return;
-    }
-
-    if (isDeliveryBelowMin) {
+    if (orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL) {
       setError(
-        `北港鎮外送需滿 NT$${BEIGANG_MIN_DELIVERY}（目前小計 NT$${subtotal}，還差 NT$${remainingForDelivery}）。`,
+        `北港鎮外送需滿 NT$${DELIVERY_MIN_SUBTOTAL}（目前小計 NT$${subtotal}，還差 NT$${remainingForDelivery}）。`,
       );
       return;
     }
@@ -248,13 +225,12 @@ export function MenuPage({ store, categories }: MenuPageProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           type: orderType,
-          customerName: customerName.trim(),
-          customerPhone: customerPhone.trim(),
-          deliveryAddress: orderType === "DELIVERY" ? trimmedAddress : undefined,
-          pickupTime: orderType === "PICKUP" ? pickupTime.trim() : undefined,
-          note: note.trim() || undefined,
+          customerName,
+          customerPhone,
+          deliveryAddress: orderType === "DELIVERY" ? deliveryAddress : undefined,
+          pickupTime: orderType === "PICKUP" ? pickupTime : undefined,
+          note: note || undefined,
           lineUserId: lineUserId || undefined,
-          website,
           items: items.map((i) => ({
             menuItemId: i.menuItemId,
             quantity: i.quantity,
@@ -270,7 +246,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
 
       setCreatedOrder(data);
       setIsCartOpen(false);
-      setNote("");
       clear();
     } catch {
       setError("網路連線異常，請稍後再試。");
@@ -362,31 +337,31 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   </h2>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={handleCopySummary}>
-                    {copied ? "已複製明細" : "複製訂單明細"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setCreatedOrder(null)}
-                  >
-                    關閉
-                  </Button>
-                </div>
+  <Link href={`/orders/${createdOrder.order.id}`}>
+    <Button type="button" variant="seal" size="sm">
+      追蹤訂單進度
+    </Button>
+  </Link>
+  <Button type="button" variant="outline" size="sm" onClick={handleCopySummary}>
+    {copied ? "已複製明細" : "複製訂單明細"}
+  </Button>
+  <Button
+    type="button"
+    variant="ghost"
+    size="sm"
+    onClick={() => setCreatedOrder(null)}
+  >
+    關閉
+  </Button>
+</div>
               </div>
             </CardHeader>
-            <CardContent className="space-y-2">
-              {createdOrder.needsOwnerDeliveryConfirmation && (
-                <p className="rounded-sm border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                  此地址非雲林縣北港鎮，已標記為「待老闆確認外送與運費」，店家將與您聯繫。
-                </p>
-              )}
+            <CardContent>
               <pre className="whitespace-pre-wrap rounded-sm border border-line bg-paper p-3 text-xs leading-6 text-ink">
                 {createdOrder.summary}
               </pre>
               {createdOrder.notification?.linePush && (
-                <p className="text-xs text-ink-muted">
+                <p className="mt-2 text-xs text-ink-muted">
                   LINE 推播狀態：
                   {createdOrder.notification.linePush.delivered
                     ? "已送出"
@@ -420,7 +395,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   : "border border-line bg-paper text-ink hover:bg-paper-deep"
               }`}
             >
-              外送（北港滿 NT$300 免運）
+              北港外送（滿 NT$300 免運）
             </button>
           </div>
 
@@ -490,12 +465,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                               <img
                                 src={item.imageUrl}
                                 alt={item.name}
-                                onError={(e) => {
-                                  const el = e.currentTarget;
-                                  if (el.dataset.fallbackApplied) return;
-                                  el.dataset.fallbackApplied = "1";
-                                  el.src = "/logo.png";
-                                }}
                                 className="h-16 w-16 shrink-0 rounded-sm border border-line bg-paper-deep object-cover"
                               />
                             )}
@@ -667,13 +636,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   <span>{formatPrice(subtotal)}</span>
                 </div>
                 <div className="flex justify-between py-1 text-ink-muted">
-                  <span>
-                    {orderType === "PICKUP"
-                      ? "運費（自取）"
-                      : isOutsideBeigangDelivery
-                        ? "運費（北港鎮外待確認）"
-                        : "運費（北港鎮滿 300 免運）"}
-                  </span>
+                  <span>運費{orderType === "DELIVERY" ? "（北港外送）" : "（自取）"}</span>
                   <span>{formatPrice(deliveryFee)}</span>
                 </div>
                 <div className="mt-2 flex justify-between border-t border-line pt-3 text-base font-semibold text-ink">
@@ -681,16 +644,11 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   <span className="text-seal">{formatPrice(total)}</span>
                 </div>
                 <p className="mt-2 text-xs text-ink-muted">
-                  * 北港鎮滿 NT$300 免外送費；非北港鎮外送不適用此限制，送出後由老闆確認是否外送及運費。
+                  * 北港鎮滿 NT$300 免外送費（運費 NT$0）；自取運費 NT$0。
                 </p>
                 {isDeliveryBelowMin && (
                   <p className="mt-2 rounded-sm border border-amber-400/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                    北港鎮外送需滿 NT${BEIGANG_MIN_DELIVERY}，還差 NT${remainingForDelivery}。
-                  </p>
-                )}
-                {isOutsideBeigangDelivery && (
-                  <p className="mt-2 rounded-sm border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                    此地址非雲林縣北港鎮，不適用滿 NT$300 外送限制，送出後將由老闆確認是否外送及運費。
+                    北港鎮外送需滿 NT${DELIVERY_MIN_SUBTOTAL}，還差 NT${remainingForDelivery}。
                   </p>
                 )}
               </div>
@@ -699,16 +657,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                 <h3 className="mb-3 text-sm font-semibold tracking-[0.08em] text-ink">
                   結帳資訊
                 </h3>
-                <input
-                  type="text"
-                  name="website"
-                  value={website}
-                  onChange={(e) => setWebsite(e.target.value)}
-                  className="hidden"
-                  tabIndex={-1}
-                  autoComplete="off"
-                />
-
                 <div className="space-y-3">
                   <Input
                     label="聯絡人姓名 *"
@@ -729,7 +677,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                       label="外送地址 *"
                       value={deliveryAddress}
                       onChange={(e) => setDeliveryAddress(e.target.value)}
-                      placeholder="雲林縣北港鎮路名、門牌、樓層"
+                      placeholder="北港鎮路名、門牌、樓層"
                       required
                     />
                   ) : (
