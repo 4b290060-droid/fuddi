@@ -12,7 +12,7 @@ export async function GET(request: Request) {
 
   try {
     const categories = await prisma.category.findMany({
-      orderBy: { id: "asc" },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
       include: {
         items: {
           orderBy: { id: "asc" },
@@ -31,7 +31,74 @@ export async function GET(request: Request) {
   } catch (err) {
     console.error("[GET /api/admin/menu-items]", err);
     return NextResponse.json(
-      { error: "伺服器查詢餐點庫存失敗。" },
+      { error: "伺服器查詢菜單庫存失敗。" },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  const unauthorized = await requireAdminAuth(request);
+  if (unauthorized) return unauthorized;
+
+  let body: {
+    categoryId?: number;
+    name?: string;
+    price?: number;
+    isAvailable?: boolean;
+  };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return badRequest("無效的 JSON 格式。");
+  }
+
+  const categoryId = Number(body.categoryId);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const price = Number(body.price);
+  const isAvailable =
+    typeof body.isAvailable === "boolean" ? body.isAvailable : true;
+
+  if (!Number.isInteger(categoryId) || categoryId <= 0) {
+    return badRequest("請選擇有效的餐點分類。");
+  }
+  if (!name) {
+    return badRequest("請輸入餐點名稱。");
+  }
+  if (!Number.isInteger(price) || price < 0) {
+    return badRequest("請輸入有效的整數價格。");
+  }
+
+  try {
+    const category = await prisma.category.findUnique({
+      where: { id: categoryId },
+      select: { id: true },
+    });
+    if (!category) {
+      return badRequest("找不到該分類。", 404);
+    }
+
+    const item = await prisma.menuItem.create({
+      data: {
+        categoryId,
+        name,
+        price,
+        isAvailable,
+      },
+      select: {
+        id: true,
+        name: true,
+        price: true,
+        isAvailable: true,
+        categoryId: true,
+      },
+    });
+
+    return NextResponse.json({ item }, { status: 201 });
+  } catch (err) {
+    console.error("[POST /api/admin/menu-items]", err);
+    return NextResponse.json(
+      { error: "新增餐點失敗。" },
       { status: 500 },
     );
   }
