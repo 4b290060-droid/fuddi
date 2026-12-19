@@ -217,11 +217,11 @@ export async function POST(request: Request) {
           ? 0
           : normalizeDeliveryFee(store?.deliveryFee);
 
-    const totals = calculateOrderTotals({
-      type,
-      subtotal,
-      deliveryFee: baseDeliveryFee,
-    });
+    const totals = calculateOrderTotals(
+  orderItemsData.map((i) => ({ price: i.price, quantity: i.quantity })),
+  type,
+  baseDeliveryFee,
+);
 
     const flags: string[] = [];
     if (isOutsideBeigangDelivery) {

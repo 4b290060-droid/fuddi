@@ -74,8 +74,10 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [pickupTime, setPickupTime] = useState("盡快");
   const [note, setNote] = useState("");
   const [website, setWebsite] = useState(""); // honeypot
-  const [lineUserId, setLineUserId] = useState<string | null>(null);
-
+  const [lineUserId] = useState<string | null>(() => {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get("lineUserId")?.trim() || null;
+});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [orderResult, setOrderResult] = useState<OrderResponse | null>(null);
