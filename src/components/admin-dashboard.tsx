@@ -132,6 +132,19 @@ function getOrderItemPrice(item: AdminOrderItem): number {
   return item.priceSnapshot ?? item.price ?? 0;
 }
 
+function formatDateTime(raw?: string) {
+  if (!raw) return "-";
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString("zh-TW", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
 async function readJsonSafe<T>(res: Response): Promise<T | null> {
   const text = await res.text();
   if (!text) return null;
@@ -151,6 +164,7 @@ export function AdminDashboard({
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<TabKey>("orders");
+  const [expandedOrderId, setExpandedOrderId] = useState<string | number | null>(null);
   const [orders, setOrders] = useState<AdminOrder[]>(initialOrders);
   const [categories, setCategories] = useState<CategoryRow[]>(initialCategories);
   const [blockedPhones, setBlockedPhones] = useState<BlockedPhoneRow[]>([]);
@@ -760,10 +774,29 @@ export function AdminDashboard({
                 activeOrders.map((order) => {
                   const nextStatuses =
                     NEXT_STATUSES_BY_TYPE[order.type]?.[order.status] ?? [];
+                  const isExpanded = expandedOrderId === order.id;
+
                   return (
                     <Card key={order.id}>
                       <CardHeader>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() =>
+                            setExpandedOrderId((prev) =>
+                              prev === order.id ? null : order.id,
+                            )
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setExpandedOrderId((prev) =>
+                                prev === order.id ? null : order.id,
+                              );
+                            }
+                          }}
+                          className="flex cursor-pointer flex-wrap items-center justify-between gap-2"
+                        >
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-serif-title font-bold">
                               #{order.orderNumber ?? order.id}
@@ -772,16 +805,65 @@ export function AdminDashboard({
                               {ORDER_STATUS_LABEL[order.status] ?? order.status}
                             </span>
                             <span className="text-xs text-ink-muted">
-                              {order.type === "DELIVERY" ? "外送" : "自取"} · {order.customerName} ·{" "}
-                              {order.customerPhone}
+                              {order.type === "DELIVERY" ? "外送" : "自取"} ·{" "}
+                              {order.customerName} · {order.customerPhone}
                             </span>
                           </div>
-                          <span className="text-sm font-semibold text-seal">
-                            {formatPrice(order.totalAmount)}
-                          </span>
+                          <div className="flex items-center gap-3">
+                            <span className="text-sm font-semibold text-seal">
+                              {formatPrice(order.totalAmount)}
+                            </span>
+                            <span className="text-xs text-ink-muted underline underline-offset-2">
+                              {isExpanded ? "收合詳情 ▲" : "查看詳情 ▼"}
+                            </span>
+                          </div>
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-3">
+                        {isExpanded && (
+                          <div className="space-y-1.5 rounded-sm border border-line bg-paper-deep/60 p-3 text-xs text-ink">
+                            <p>
+                              <span className="text-ink-muted">下單時間：</span>
+                              {formatDateTime(order.createdAt)}
+                            </p>
+                            {order.type === "DELIVERY" ? (
+                              <p>
+                                <span className="text-ink-muted">外送地址：</span>
+                                <span className="font-medium">
+                                  {order.deliveryAddress || "未填寫"}
+                                </span>
+                              </p>
+                            ) : (
+                              <p>
+                                <span className="text-ink-muted">希望取餐時間：</span>
+                                <span className="font-medium">
+                                  {order.pickupTime || "未填寫"}
+                                </span>
+                              </p>
+                            )}
+                            <p>
+                              <span className="text-ink-muted">金額明細：</span>
+                              小計 {formatPrice(order.subtotal)} ＋ 運費{" "}
+                              {formatPrice(order.deliveryFee)} ＝{" "}
+                              <span className="font-semibold text-seal">
+                                {formatPrice(order.totalAmount)}
+                              </span>
+                            </p>
+                            {order.note && (
+                              <p className="text-seal">
+                                <span className="text-ink-muted">備註／提醒：</span>
+                                {order.note}
+                              </p>
+                            )}
+                            <p>
+                              <span className="text-ink-muted">LINE 通知：</span>
+                              {order.lineUserId
+                                ? `已綁定（${order.lineUserId}）`
+                                : "未綁定"}
+                            </p>
+                          </div>
+                        )}
+
                         <ul className="space-y-1 text-sm text-ink">
                           {order.items.map((it) => (
                             <li key={it.id}>
@@ -857,7 +939,9 @@ export function AdminDashboard({
                       <div key={b.id} className="flex items-center justify-between py-2">
                         <span>
                           {b.phone}
-                          {typeof b.noShowCount === "number" ? `（棄單 ${b.noShowCount} 次）` : ""}
+                          {typeof b.noShowCount === "number"
+                            ? `（棄單 ${b.noShowCount} 次）`
+                            : ""}
                           {b.reason ? ` — ${b.reason}` : ""}
                         </span>
                         <button
