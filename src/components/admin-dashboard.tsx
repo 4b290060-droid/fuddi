@@ -114,7 +114,7 @@ export function AdminDashboard() {
         fetch("/api/admin/blocked-phones", { cache: "no-store" }),
       ]);
 
-      if (ordersRes.status === 401 || revRes.status === 401) {
+      if (ordersRes.status === 401 || revRes.status === 401 || menuRes.status === 401) {
         handleUnauthorized();
         return;
       }
@@ -141,7 +141,8 @@ export function AdminDashboard() {
       }
       if (blockRes.ok) {
         const d = await blockRes.json();
-        setBlockedPhones(Array.isArray(d.phones) ? d.phones : Array.isArray(d) ? d : []);
+        const list = d.blockedPhones ?? d.phones ?? d.items ?? d;
+        setBlockedPhones(Array.isArray(list) ? list : []);
       }
     } catch {
       setError("載入後台資料失敗，請稍後再試。");
@@ -183,13 +184,19 @@ export function AdminDashboard() {
 
   async function updateOrderStatus(id: number | string, status: string) {
     setBusyId(id);
+    setError(null);
     try {
       const res = await fetch(`/api/admin/orders/${id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
       });
-      if (res.ok) await loadAll();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "更新訂單狀態失敗。");
+        return;
+      }
+      await loadAll();
     } finally {
       setBusyId(null);
     }
@@ -197,13 +204,19 @@ export function AdminDashboard() {
 
   async function toggleAvailability(item: MenuItemRow) {
     setBusyId(item.id);
+    setError(null);
     try {
       const res = await fetch(`/api/admin/menu-items/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isAvailable: !item.isAvailable }),
       });
-      if (res.ok) await loadAll();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "更新上下架狀態失敗。");
+        return;
+      }
+      await loadAll();
     } finally {
       setBusyId(null);
     }
@@ -211,15 +224,24 @@ export function AdminDashboard() {
 
   async function savePrice(item: MenuItemRow) {
     const nextPrice = Number(priceDrafts[item.id]);
-    if (!Number.isInteger(nextPrice) || nextPrice < 0) return;
+    if (!Number.isInteger(nextPrice) || nextPrice < 0) {
+      setError("價格必須為非負整數。");
+      return;
+    }
     setBusyId(item.id);
+    setError(null);
     try {
       const res = await fetch(`/api/admin/menu-items/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ price: nextPrice }),
       });
-      if (res.ok) await loadAll();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "更新價格失敗。");
+        return;
+      }
+      await loadAll();
     } finally {
       setBusyId(null);
     }
@@ -232,7 +254,8 @@ export function AdminDashboard() {
       const res = await fetch("/api/admin/orders/cleanup", { method: "POST" });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setCleanupMsg(`已清理 ${data.deletedCount ?? 0} 筆 30 天前訂單`);
+        const count = data.deletedOrders ?? data.deletedCount ?? 0;
+        setCleanupMsg(`已清理 ${count} 筆 30 天前訂單`);
         await loadAll();
       } else {
         setCleanupMsg(data.error ?? "清理失敗");
@@ -246,17 +269,21 @@ export function AdminDashboard() {
     e.preventDefault();
     if (!newPhone.trim()) return;
     setBusyId("block");
+    setError(null);
     try {
       const res = await fetch("/api/admin/blocked-phones", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phone: newPhone.trim(), reason: newReason.trim() || undefined }),
       });
-      if (res.ok) {
-        setNewPhone("");
-        setNewReason("");
-        await loadAll();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "加入黑名單失敗。");
+        return;
       }
+      setNewPhone("");
+      setNewReason("");
+      await loadAll();
     } finally {
       setBusyId(null);
     }
@@ -264,11 +291,17 @@ export function AdminDashboard() {
 
   async function handleUnblockPhone(id: number | string) {
     setBusyId(id);
+    setError(null);
     try {
       const res = await fetch(`/api/admin/blocked-phones?id=${encodeURIComponent(String(id))}`, {
         method: "DELETE",
       });
-      if (res.ok) await loadAll();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error ?? "解除封鎖失敗。");
+        return;
+      }
+      await loadAll();
     } finally {
       setBusyId(null);
     }
@@ -283,14 +316,21 @@ export function AdminDashboard() {
     <div className="min-h-screen bg-paper text-ink">
       <header className="border-b border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
-          <div>
-            <p className="text-xs tracking-[0.22em] text-ink-muted">ADMIN CONSOLE</p>
-            <h1 className="font-serif-title mt-1 text-2xl font-bold tracking-[0.08em]">
-              富地食堂管理後台
-            </h1>
-            <p className="mt-1 text-xs text-ink-muted">
-              預設顯示即時訂單，可切換庫存管理、營業額與歷史訂單
-            </p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/logo.png"
+              alt="富地食堂"
+              className="h-12 w-12 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+            />
+            <div>
+              <p className="text-xs tracking-[0.22em] text-ink-muted">ADMIN CONSOLE</p>
+              <h1 className="font-serif-title mt-0.5 text-2xl font-bold tracking-[0.08em]">
+                富地食堂管理後台
+              </h1>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                預設顯示即時訂單，可切換庫存管理、營業額與歷史訂單
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => void loadAll()}>

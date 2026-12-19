@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminAuth } from "@/lib/admin-api-guard";
 
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
 
   try {
     const categories = await prisma.category.findMany({
-      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+      orderBy: { id: "asc" },
       include: {
         items: {
           orderBy: { id: "asc" },
