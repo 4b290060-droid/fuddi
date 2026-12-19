@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { OrderStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAdminAuth } from "@/lib/admin-api-guard";
 import { notifyOrderViaLine } from "@/lib/line-push";
@@ -6,25 +7,12 @@ import {
   buildOrderStatusNotification,
   formatOrderStatusUpdateSummary,
 } from "@/lib/order-summary";
-import type { OrderStatus, OrderType } from "@prisma/client";
 
-const ALLOWED_STATUSES = new Set<OrderStatus>([
-  "PENDING",
-  "PREPARING",
-  "READY",
-  "OUT_FOR_DELIVERY",
-  "COMPLETED",
-  "CANCELLED",
-]);
-
-const TERMINAL_STATUSES = new Set<OrderStatus>(["COMPLETED", "CANCELLED"]);
-
-const ALLOWED_NEXT_STATUSES: Record<OrderType, Record<OrderStatus, OrderStatus[]>> = {
+const ALLOWED_TRANSITIONS: Record<string, Record<string, OrderStatus[]>> = {
   PICKUP: {
     PENDING: ["PREPARING", "CANCELLED"],
     PREPARING: ["READY", "CANCELLED"],
     READY: ["COMPLETED", "CANCELLED"],
-    OUT_FOR_DELIVERY: ["COMPLETED", "CANCELLED"],
     COMPLETED: [],
     CANCELLED: [],
   },
@@ -32,14 +20,13 @@ const ALLOWED_NEXT_STATUSES: Record<OrderType, Record<OrderStatus, OrderStatus[]
     PENDING: ["PREPARING", "CANCELLED"],
     PREPARING: ["OUT_FOR_DELIVERY", "CANCELLED"],
     OUT_FOR_DELIVERY: ["COMPLETED", "CANCELLED"],
-    READY: ["COMPLETED", "CANCELLED"],
     COMPLETED: [],
     CANCELLED: [],
   },
 };
 
-function badRequest(message: string, status = 400, extra?: Record<string, unknown>) {
-  return NextResponse.json({ error: message, ...extra }, { status });
+function badRequest(message: string, status = 400) {
+  return NextResponse.json({ error: message }, { status });
 }
 
 export async function PATCH(
@@ -63,8 +50,8 @@ export async function PATCH(
   }
 
   const nextStatus = body.status?.trim() as OrderStatus | undefined;
-  if (!nextStatus || !ALLOWED_STATUSES.has(nextStatus)) {
-    return badRequest("不支援的訂單狀態。");
+  if (!nextStatus) {
+    return badRequest("請提供目標訂單狀態。");
   }
 
   try {
@@ -73,29 +60,16 @@ export async function PATCH(
       include: { items: true },
     });
     if (!existing) {
-      return badRequest("找不到該筆訂單。", 404);
+      return badRequest("找不到該訂單。", 404);
     }
 
-    if (nextStatus !== existing.status) {
-      if (TERMINAL_STATUSES.has(existing.status)) {
-        return badRequest("已完成或已取消的訂單無法再變更狀態。", 400, {
-          currentStatus: existing.status,
-          allowedNextStatuses: [],
-        });
-      }
-
-      const allowedNext =
-        ALLOWED_NEXT_STATUSES[existing.type]?.[existing.status] ?? [];
-      if (!allowedNext.includes(nextStatus)) {
-        return badRequest(
-          `不合法的狀態流轉：${existing.status} -> ${nextStatus}`,
-          400,
-          {
-            currentStatus: existing.status,
-            allowedNextStatuses: allowedNext,
-          },
-        );
-      }
+    const allowedNext =
+      ALLOWED_TRANSITIONS[existing.type]?.[existing.status] ?? [];
+    if (!allowedNext.includes(nextStatus)) {
+      return badRequest(
+        `不允許從 ${existing.status} 變更為 ${nextStatus}。`,
+        400,
+      );
     }
 
     const updated = await prisma.order.update({
