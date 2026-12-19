@@ -1,9 +1,7 @@
-import { Suspense } from "react";
+﻿import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AdminDashboard } from "@/components/admin-dashboard";
 import { isAdminAuthenticatedFromCookies } from "@/lib/admin-auth";
-
-export const dynamic = "force-dynamic";
 
 async function AdminGate() {
   const isAuthenticated = await isAdminAuthenticatedFromCookies();
