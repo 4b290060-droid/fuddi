@@ -12,7 +12,7 @@ const DELIVERY_MIN_SUBTOTAL = 300;
 const DELIVERY_FEE = 0;
 const VERIFY_AMOUNT_THRESHOLD = 500;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const RATE_LIMIT_MAX_ORDERS = 3;
+const RATE_LIMIT_MAX_ORDERS = 4;
 
 const rateLimitStore = new Map<string, number[]>();
 
