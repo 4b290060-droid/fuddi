@@ -121,11 +121,24 @@ export async function PATCH(
       reason: "非通知節點（已節省額度）",
     };
 
-    if (updated.lineUserId && NOTIFY_CUSTOMER_STATUSES.has(updated.status)) {
-      linePushResult = await notifyOrderViaLine({
-        customerLineUserId: updated.lineUserId,
-        text: notification.text,
-      });
+   if (updated.lineUserId && NOTIFY_CUSTOMER_STATUSES.has(updated.status)) {
+      try {
+        await notifyOrderViaLine({
+          customerLineUserId: updated.lineUserId,
+          text: notification.text,
+        });
+        linePushResult = {
+          attempted: true,
+          delivered: true,
+        };
+      } catch (err) {
+        console.error("[LINE Push status update failed]", err);
+        linePushResult = {
+          attempted: true,
+          delivered: false,
+          reason: "推播呼叫發生例外",
+        };
+      }
     } else if (!updated.lineUserId) {
       linePushResult = {
         attempted: false,
