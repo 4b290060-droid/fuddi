@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -157,6 +157,53 @@ async function readJsonSafe<T>(res: Response): Promise<T | null> {
   }
 }
 
+function playDingDongChime() {
+  if (typeof window === "undefined") return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) return;
+
+  try {
+    const ctx = new AudioCtx();
+    const cycleStarts = [0, 1.25, 2.5, 3.75]; // 4 輪，總長約 5 秒
+    const notes: Array<{ freq: number; start: number; duration: number }> = [];
+
+    for (const base of cycleStarts) {
+      notes.push(
+        { freq: 880, start: base, duration: 0.22 }, // 叮
+        { freq: 659.25, start: base + 0.25, duration: 0.48 }, // 咚
+      );
+    }
+
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(n.freq, ctx.currentTime + n.start);
+
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime + n.start);
+      gain.gain.exponentialRampToValueAtTime(0.22, ctx.currentTime + n.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        ctx.currentTime + n.start + n.duration,
+      );
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + n.start);
+      osc.stop(ctx.currentTime + n.start + n.duration + 0.05);
+    }
+
+    setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 5600);
+  } catch {
+    // 瀏覽器尚未解鎖音訊時略過
+  }
+}
+
 export function AdminDashboard({
   initialOrders = [],
   initialCategories = [],
@@ -171,6 +218,11 @@ export function AdminDashboard({
   const [categories, setCategories] = useState<CategoryRow[]>(initialCategories);
   const [blockedPhones, setBlockedPhones] = useState<BlockedPhoneRow[]>([]);
   const [revenue, setRevenue] = useState<RevenueSummary | null>(null);
+
+  const [newOrderAlert, setNewOrderAlert] = useState<AdminOrder[]>([]);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const hasInitializedOrdersRef = useRef(false);
+  const seenOrderIdsRef = useRef<Set<string>>(new Set());
 
   const [orderingMode, setOrderingMode] = useState<OrderingMode>(
     normalizeOrderingMode(initialStoreStatus?.orderingMode),
@@ -209,6 +261,41 @@ export function AdminDashboard({
     router.push("/admin/login");
   }, [router]);
 
+  const syncNewOrderAlert = useCallback(
+    (list: AdminOrder[]) => {
+      const currentIds = new Set(list.map((o) => String(o.id)));
+
+      if (!hasInitializedOrdersRef.current) {
+        seenOrderIdsRef.current = currentIds;
+        hasInitializedOrdersRef.current = true;
+        return;
+      }
+
+      const incomingPending = list.filter(
+        (o) => o.status === "PENDING" && !seenOrderIdsRef.current.has(String(o.id)),
+      );
+
+      seenOrderIdsRef.current = currentIds;
+
+      if (incomingPending.length > 0) {
+        setNewOrderAlert((prev) => {
+          const existingIds = new Set(prev.map((o) => String(o.id)));
+          const merged = [...prev];
+          for (const item of incomingPending) {
+            if (!existingIds.has(String(item.id))) {
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+        if (soundEnabled) {
+          playDingDongChime();
+        }
+      }
+    },
+    [soundEnabled],
+  );
+
   const loadAll = useCallback(async () => {
     setError(null);
     try {
@@ -235,6 +322,7 @@ export function AdminDashboard({
         const d = await readJsonSafe<{ orders?: AdminOrder[] } | AdminOrder[]>(ordersRes);
         const list = Array.isArray(d) ? d : Array.isArray(d?.orders) ? d.orders : [];
         setOrders(list);
+        syncNewOrderAlert(list);
       }
 
       if (revRes.ok) {
@@ -290,16 +378,20 @@ export function AdminDashboard({
     } finally {
       setLoading(false);
     }
-  }, [handleUnauthorized]);
+  }, [handleUnauthorized, syncNewOrderAlert]);
 
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
       if (active) void loadAll();
     }, 0);
+    const poll = setInterval(() => {
+      if (active) void loadAll();
+    }, 15_000);
     return () => {
       active = false;
       clearTimeout(timer);
+      clearInterval(poll);
     };
   }, [loadAll]);
 
@@ -322,6 +414,10 @@ export function AdminDashboard({
         : categories.filter((c) => c.id === categoryFilter),
     [categories, categoryFilter],
   );
+
+  function handleAcknowledgeNewOrders() {
+    setNewOrderAlert([]);
+  }
 
   async function handleSaveStoreStatus(nextMode: OrderingMode) {
     setSavingStoreStatus(true);
@@ -661,6 +757,64 @@ export function AdminDashboard({
 
   return (
     <div className="min-h-screen bg-paper text-ink">
+      {/* 新訂單提醒彈窗（需按確認才消失） */}
+      {newOrderAlert.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-sm border-2 border-seal bg-paper p-6 shadow-2xl">
+            <p className="text-xs font-semibold tracking-[0.2em] text-seal">
+              NEW ORDER ALERT
+            </p>
+            <h2 className="font-serif-title mt-1 text-2xl font-bold text-ink">
+              您有一張新訂單
+            </h2>
+            <p className="mt-1 text-xs text-ink-muted">
+              新增 {newOrderAlert.length} 筆待處理訂單，請按確認後關閉此視窗。
+            </p>
+
+            <div className="mt-4 max-h-60 space-y-2 overflow-y-auto rounded-sm border border-line bg-paper-deep/70 p-3 text-sm">
+              {newOrderAlert.map((o) => (
+                <div
+                  key={o.id}
+                  className="flex items-center justify-between gap-2 border-b border-dashed border-line/70 pb-2 last:border-0 last:pb-0"
+                >
+                  <div>
+                    <p className="font-bold text-ink">
+                      #{o.orderNumber ?? o.id} ·{" "}
+                      {o.type === "DELIVERY" ? "外送" : "自取"}
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      {o.customerName} · {o.customerPhone}
+                    </p>
+                  </div>
+                  <span className="font-semibold text-seal">
+                    {formatPrice(o.totalAmount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => playDingDongChime()}
+              >
+                再聽一次叮咚
+              </Button>
+              <Button
+                type="button"
+                variant="seal"
+                size="sm"
+                onClick={handleAcknowledgeNewOrders}
+              >
+                確認
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <header className="border-b border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
           <div className="flex items-center gap-3.5">
@@ -684,8 +838,25 @@ export function AdminDashboard({
               type="button"
               variant="outline"
               size="sm"
+              onClick={() => {
+                setSoundEnabled((prev) => {
+                  const next = !prev;
+                  if (next) playDingDongChime();
+                  return next;
+                });
+              }}
+            >
+              {soundEnabled ? "音效：開啟" : "音效：靜音"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               disabled={loading || busyId !== null}
-              onClick={() => void loadAll()}
+              onClick={() => {
+                playDingDongChime();
+                void loadAll();
+              }}
             >
               重新整理
             </Button>
@@ -855,7 +1026,6 @@ export function AdminDashboard({
                       </CardHeader>
 
                       <CardContent className="space-y-3">
-                        {/* 常駐顯示：地址／希望取餐時間、下單時間、金額與備註 */}
                         <div className="space-y-1.5 rounded-sm border border-line bg-paper-deep/60 p-3 text-xs text-ink">
                           <p>
                             <span className="text-ink-muted">下單時間：</span>
@@ -900,7 +1070,6 @@ export function AdminDashboard({
                           )}
                         </div>
 
-                        {/* 北港鎮外待確認專屬按鈕 */}
                         {needsOutsideDeliveryConfirm && (
                           <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-amber-400/70 bg-amber-50 p-3">
                             <p className="text-xs font-medium text-amber-950">
