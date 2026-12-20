@@ -4,7 +4,7 @@ type PushResult = {
   reason?: string;
 };
 
-const LINE_PUSH_ENDPOINT = "https://api.line.biz/v2/bot/message/push";
+const LINE_PUSH_ENDPOINT = "https://api.line.me/v2/bot/message/push";
 
 export async function pushLineTextMessage(
   to: string | null | undefined,
