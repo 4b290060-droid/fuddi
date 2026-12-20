@@ -5,7 +5,6 @@ import {
   buildOrderCreatedNotification,
   formatOrderSummary,
 } from "@/lib/order-summary";
-import { notifyOrderViaLine } from "@/lib/line-push";
 
 type OrderTypeInput = "PICKUP" | "DELIVERY";
 
@@ -282,10 +281,6 @@ export async function POST(request: Request) {
     const summary = formatOrderSummary(summaryInput);
     const notification = buildOrderCreatedNotification(summaryInput);
 
-    await notifyOrderViaLine({
-      customerLineUserId: order.lineUserId,
-      text: notification.text,
-    });
 
     return NextResponse.json(
       {
