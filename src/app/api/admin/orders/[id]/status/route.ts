@@ -25,6 +25,15 @@ const ALLOWED_TRANSITIONS: Record<string, Record<string, OrderStatus[]>> = {
   },
 };
 
+// 只在關鍵節點推播給顧客，避免 PENDING / PREPARING 消耗免費額度
+// 若想更省，可只保留 READY / COMPLETED / CANCELLED（或只留 COMPLETED / CANCELLED）
+const NOTIFY_CUSTOMER_STATUSES = new Set<OrderStatus>([
+  "READY",
+  "OUT_FOR_DELIVERY",
+  "COMPLETED",
+  "CANCELLED",
+]);
+
 function badRequest(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
@@ -102,17 +111,36 @@ export async function PATCH(
     const summary = formatOrderStatusUpdateSummary(summaryInput);
     const notification = buildOrderStatusNotification(summaryInput);
 
-    if (updated.lineUserId) {
-      await notifyOrderViaLine({
+    let linePushResult: {
+      attempted: boolean;
+      delivered: boolean;
+      reason?: string;
+    } = {
+      attempted: false,
+      delivered: false,
+      reason: "非通知節點（已節省額度）",
+    };
+
+    if (updated.lineUserId && NOTIFY_CUSTOMER_STATUSES.has(updated.status)) {
+      linePushResult = await notifyOrderViaLine({
         customerLineUserId: updated.lineUserId,
         text: notification.text,
       });
+    } else if (!updated.lineUserId) {
+      linePushResult = {
+        attempted: false,
+        delivered: false,
+        reason: "未綁定 lineUserId",
+      };
     }
 
     return NextResponse.json({
       order: updated,
       summary,
-      notification,
+      notification: {
+        ...notification,
+        linePush: linePushResult,
+      },
     });
   } catch (err) {
     console.error("[PATCH /api/admin/orders/[id]/status]", err);
