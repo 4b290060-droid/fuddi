@@ -12,6 +12,10 @@ import {
 } from "@/store/cart-store";
 import { getBusinessHoursStatus } from "@/lib/business-hours";
 import { formatPrice } from "@/lib/pricing";
+import {
+  getAvailableTimeSlots,
+  getUpcomingDateOptions,
+} from "@/lib/pickup-slots";
 
 const DELIVERY_MIN_SUBTOTAL = 300;
 const DELIVERY_FEE = 0;
@@ -38,8 +42,6 @@ type StoreConfigDTO = {
   phone: string;
   businessHours: string;
   deliveryFee: number;
-  orderingMode?: string;
-  statusNote?: string | null;
 };
 
 type MenuPageProps = {
@@ -94,7 +96,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
-  const [pickupTime, setPickupTime] = useState("");
   const [note, setNote] = useState("");
   const [lineUserId, setLineUserId] = useState<string | null>(null);
   const [liffStatus, setLiffStatus] = useState<"idle" | "ready" | "fallback">("idle");
@@ -104,6 +105,25 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [createdOrder, setCreatedOrder] = useState<CreatedOrderResponse | null>(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
+
+  // 預訂日期與 15 分鐘區間時段（從下單起算至少 15 分鐘）
+  const referenceNow = now ?? new Date();
+  const dateOptions = useMemo(
+    () => getUpcomingDateOptions(7, referenceNow),
+    [referenceNow],
+  );
+  const [pickupDate, setPickupDate] = useState<string>(
+    () => getUpcomingDateOptions(7)[0]?.value ?? "",
+  );
+  const availableSlots = useMemo(
+    () => getAvailableTimeSlots(pickupDate, referenceNow),
+    [pickupDate, referenceNow],
+  );
+  const [selectedSlot, setSelectedSlot] = useState<string>("");
+  const effectiveSlot =
+    selectedSlot && availableSlots.includes(selectedSlot)
+      ? selectedSlot
+      : (availableSlots[0] ?? "");
 
   useEffect(() => {
     let cancelled = false;
@@ -166,18 +186,9 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL;
   const remainingForDelivery = Math.max(0, DELIVERY_MIN_SUBTOTAL - subtotal);
 
-  const orderingMode = store.orderingMode ?? "OPEN";
-  const isOrderingClosed = orderingMode !== "OPEN";
-  const orderingStatusLabel =
-    orderingMode === "PAUSED"
-      ? "暫不接單"
-      : orderingMode === "CLOSED"
-        ? "休息中"
-        : null;
-
   const businessStatus = useMemo(
-    () => getBusinessHoursStatus(now ?? new Date()),
-    [now],
+    () => getBusinessHoursStatus(referenceNow),
+    [referenceNow],
   );
   const hoursSummary = store.businessHours;
 
@@ -197,15 +208,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     setError(null);
     setCopied(false);
 
-    if (isOrderingClosed) {
-      setError(
-        store.statusNote
-          ? `目前${orderingStatusLabel}：${store.statusNote}`
-          : `目前${orderingStatusLabel}，暫停線上訂餐。`,
-      );
-      return;
-    }
-
     if (items.length === 0) {
       setError("請先選擇至少一項餐點。");
       return;
@@ -218,6 +220,13 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       return;
     }
 
+    if (!pickupDate || !effectiveSlot) {
+      setError("請選擇有效的預約日期與 15 分鐘時段（需從現在起算至少 15 分鐘）。");
+      return;
+    }
+
+    const scheduledTime = `${pickupDate} ${effectiveSlot}`;
+
     setIsSubmitting(true);
     try {
       const res = await fetch("/api/orders", {
@@ -228,7 +237,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
           customerName,
           customerPhone,
           deliveryAddress: orderType === "DELIVERY" ? deliveryAddress : undefined,
-          pickupTime: orderType === "PICKUP" ? pickupTime : undefined,
+          pickupTime: scheduledTime,
           note: note || undefined,
           lineUserId: lineUserId || undefined,
           items: items.map((i) => ({
@@ -287,16 +296,9 @@ export function MenuPage({ store, categories }: MenuPageProps) {
               </p>
               <p className="mt-1 text-xs text-ink-muted">
                 {hoursSummary} ·{" "}
-                {isOrderingClosed ? (
-                  <span className="font-semibold text-seal">
-                    {orderingStatusLabel}
-                    {store.statusNote ? `（${store.statusNote}）` : ""}
-                  </span>
-                ) : (
-                  <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>
-                    {businessStatus.label}
-                  </span>
-                )}
+                <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>
+                  {businessStatus.label}
+                </span>
               </p>
             </div>
           </div>
@@ -312,20 +314,17 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                 {cartCount}
               </span>
             </button>
+            <Link
+              href="/admin"
+              className="rounded-sm border border-line px-3 py-2 text-xs text-ink-muted hover:bg-paper-deep hover:text-ink"
+            >
+              店家後台
+            </Link>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
-        {isOrderingClosed && (
-          <div className="mb-5 rounded-sm border border-seal/40 bg-[#fff6f5] px-4 py-3 text-sm text-seal">
-            <span className="font-semibold">目前{orderingStatusLabel}</span>
-            {store.statusNote
-              ? `：${store.statusNote}`
-              : "，目前暫停線上訂餐，但您仍可先瀏覽菜單。"}
-          </div>
-        )}
-
         {createdOrder && (
           <Card className="mb-6 border-seal/40 bg-[#fffaf8]">
             <CardHeader>
@@ -337,23 +336,18 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   </h2>
                 </div>
                 <div className="flex items-center gap-2">
-  <Link href={`/orders/${createdOrder.order.id}`}>
-    <Button type="button" variant="seal" size="sm">
-      追蹤訂單進度
-    </Button>
-  </Link>
-  <Button type="button" variant="outline" size="sm" onClick={handleCopySummary}>
-    {copied ? "已複製明細" : "複製訂單明細"}
-  </Button>
-  <Button
-    type="button"
-    variant="ghost"
-    size="sm"
-    onClick={() => setCreatedOrder(null)}
-  >
-    關閉
-  </Button>
-</div>
+                  <Button type="button" variant="outline" size="sm" onClick={handleCopySummary}>
+                    {copied ? "已複製明細" : "複製訂單明細"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCreatedOrder(null)}
+                  >
+                    關閉
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
@@ -465,6 +459,12 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                               <img
                                 src={item.imageUrl}
                                 alt={item.name}
+                                onError={(e) => {
+                                  const el = e.currentTarget;
+                                  if (el.dataset.fallbackApplied) return;
+                                  el.dataset.fallbackApplied = "1";
+                                  el.src = "/logo.png";
+                                }}
                                 className="h-16 w-16 shrink-0 rounded-sm border border-line bg-paper-deep object-cover"
                               />
                             )}
@@ -672,7 +672,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     placeholder="0912-345-678"
                     required
                   />
-                  {orderType === "DELIVERY" ? (
+                  {orderType === "DELIVERY" && (
                     <Input
                       label="外送地址 *"
                       value={deliveryAddress}
@@ -680,15 +680,53 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                       placeholder="北港鎮路名、門牌、樓層"
                       required
                     />
-                  ) : (
-                    <Input
-                      label="預計取餐時間 *"
-                      value={pickupTime}
-                      onChange={(e) => setPickupTime(e.target.value)}
-                      placeholder="例如 12:30"
-                      required
-                    />
                   )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-ink">
+                        預約日期 *
+                      </label>
+                      <select
+                        value={pickupDate}
+                        onChange={(e) => setPickupDate(e.target.value)}
+                        className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink outline-none focus:border-seal"
+                        required
+                      >
+                        {dateOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-ink">
+                        {orderType === "PICKUP" ? "取餐時段 *" : "送達時段 *"}
+                      </label>
+                      <select
+                        value={effectiveSlot}
+                        onChange={(e) => setSelectedSlot(e.target.value)}
+                        disabled={availableSlots.length === 0}
+                        className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink outline-none focus:border-seal disabled:opacity-60"
+                        required
+                      >
+                        {availableSlots.length === 0 ? (
+                          <option value="">今日已無可預約時段</option>
+                        ) : (
+                          availableSlots.map((slot) => (
+                            <option key={slot} value={slot}>
+                              {slot}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-ink-muted">
+                    餐點需備餐時間，時段以 15 分鐘為單位，今日最早從下單起算 15 分鐘後可選。
+                  </p>
+
                   <div>
                     <label className="mb-1 block text-xs font-medium text-ink">
                       備註（選填）
@@ -715,13 +753,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   </p>
                 )}
 
-                {isOrderingClosed && (
-                  <p className="mt-3 rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-xs text-seal">
-                    目前{orderingStatusLabel}
-                    {store.statusNote ? `：${store.statusNote}` : "，暫停線上訂餐。"}
-                  </p>
-                )}
-
                 <Button
                   type="submit"
                   variant="seal"
@@ -730,14 +761,10 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     isSubmitting ||
                     items.length === 0 ||
                     isDeliveryBelowMin ||
-                    isOrderingClosed
+                    !effectiveSlot
                   }
                 >
-                  {isOrderingClosed
-                    ? `目前${orderingStatusLabel}`
-                    : isSubmitting
-                      ? "送出中..."
-                      : `送出訂單（${formatPrice(total)}）`}
+                  {isSubmitting ? "送出中..." : `送出訂單（${formatPrice(total)}）`}
                 </Button>
                 <p className="mt-3 text-[11px] leading-5 text-ink-muted">
                   送出後由系統於 server 端重新計算金額並建立訂單。
