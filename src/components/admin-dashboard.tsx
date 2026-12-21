@@ -3,9 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { ClosedDatesCalendar, type ClosedDateItem } from "@/components/closed-dates-calendar";
 import { Input } from "@/components/ui/input";
 
 type OrderingMode = "OPEN" | "PAUSED" | "CLOSED";
+<ClosedDatesCalendar
+  closedDates={closedDates}
+  busy={busyId === "closed-dates"}
+  onToggleDate={handleToggleClosedDate}
+/>
 type AdminTab = "orders" | "inventory" | "revenue" | "history";
 
 export type AdminOrderItem = {
@@ -327,6 +333,7 @@ export function AdminDashboard({
     let active = true;
     const timer = setTimeout(() => {
       if (active) void loadAll();
+    void loadClosedDates();
     }, 0);
     const poll = setInterval(() => {
       if (active) void loadAll();
@@ -517,6 +524,55 @@ export function AdminDashboard({
       await loadAll();
     } catch {
       setError("網路異常，更新價格失敗。");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function loadClosedDates() {
+    try {
+      const res = await fetch("/api/admin/closed-dates", { cache: "no-store" });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!res.ok) return;
+      const data = (await res.json()) as { closedDates?: ClosedDateItem[] };
+      setClosedDates(Array.isArray(data.closedDates) ? data.closedDates : []);
+    } catch {
+      // ????????
+    }
+  }
+
+  async function handleToggleClosedDate(
+    date: string,
+    isCurrentlyClosed: boolean,
+    reason: string | null,
+  ) {
+    setBusyId("closed-dates");
+    setError(null);
+    try {
+      const res = isCurrentlyClosed
+        ? await fetch(`/api/admin/closed-dates?date=${encodeURIComponent(date)}`, {
+            method: "DELETE",
+          })
+        : await fetch("/api/admin/closed-dates", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ date, reason }),
+          });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? "????????");
+        return;
+      }
+      await loadClosedDates();
+    } catch {
+      setError("?????????????");
     } finally {
       setBusyId(null);
     }
