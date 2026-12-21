@@ -26,7 +26,7 @@ model StoreConfig {
   name         String
   address      String
   phone        String
-  hoursText    String?
+  businessHours    String?
   deliveryFee  Int      @default(60)
   orderingMode String   @default("OPEN")
   statusNote   String?
@@ -98,6 +98,7 @@ model BlockedPhone {
   id        Int       @id @default(autoincrement())
   phone     String    @unique
   reason    String?
+  noShowCount Int       @default(1)
   isActive  Boolean   @default(true)
   blockedAt DateTime  @default(now())
   expiresAt DateTime?
