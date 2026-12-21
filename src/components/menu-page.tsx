@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 
 const CHINESE_NAME_RE = /^[\u4e00-\u9fff\u3400-\u4dbf·]{2,20}$/;
@@ -103,15 +104,21 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [pickupTime, setPickupTime] = useState("盡快");
-  const pickupSlots = useMemo(() => {
-    const base = new Date(Date.now() + 15 * 60 * 1000);
-    const startMins = Math.ceil((base.getHours() * 60 + base.getMinutes()) / 15) * 15;
-    const out: string[] = [];
-    for (let m = Math.max(startMins, 10 * 60); m <= 20 * 60 + 30; m += 15) {
-      out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
-    }
-    return out;
-  }, [isCartOpen]);
+  const [slotAnchorMs, setSlotAnchorMs] = useState<number>(0);
+    useEffect(() => {
+      const t = setTimeout(() => setSlotAnchorMs(Date.now()), 0);
+      return () => clearTimeout(t);
+    }, [isCartOpen]);
+    const pickupSlots = useMemo(() => {
+      if (!slotAnchorMs) return [];
+      const base = new Date(slotAnchorMs + 15 * 60 * 1000);
+      const startMins = Math.ceil((base.getHours() * 60 + base.getMinutes()) / 15) * 15;
+      const out: string[] = [];
+      for (let m = Math.max(startMins, 10 * 60); m <= 20 * 60 + 30; m += 15) {
+        out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+      }
+      return out;
+    }, [slotAnchorMs]);
   const [note, setNote] = useState("");
   const [website, setWebsite] = useState(""); // honeypot
   const [lineUserId, setLineUserId] = useState<string | null>(() =>
