@@ -1,16 +1,14 @@
+Set-Location C:\Users\User\online-ordering
+@'
 "use client";
-
-/**
- * Optional LIFF bootstrap helper.
- * - Reads NEXT_PUBLIC_LIFF_ID
- * - If missing or init fails, gracefully falls back to normal web mode
- * - If running in LIFF and profile is available, returns lineUserId
- */
 
 export type LiffInitResult = {
   enabled: boolean;
+  initialized: boolean;
   isInClient: boolean;
+  isLoggedIn: boolean;
   lineUserId: string | null;
+  displayName?: string;
   error?: string;
 };
 
@@ -21,16 +19,37 @@ export function getLiffId(): string | undefined {
   return id || undefined;
 }
 
-export async function initLiff(): Promise<LiffInitResult> {
-  if (initPromise) return initPromise;
-  initPromise = doInitLiff();
+export async function initLiff(options?: {
+  loginIfInClient?: boolean;
+}): Promise<LiffInitResult> {
+  if (typeof window === "undefined") {
+    return {
+      enabled: false,
+      initialized: false,
+      isInClient: false,
+      isLoggedIn: false,
+      lineUserId: null,
+      error: "SSR environment",
+    };
+  }
+
+  if (!initPromise) {
+    initPromise = doInitLiff(options?.loginIfInClient ?? true);
+  }
   return initPromise;
 }
 
-async function doInitLiff(): Promise<LiffInitResult> {
+async function doInitLiff(loginIfInClient: boolean): Promise<LiffInitResult> {
   const liffId = getLiffId();
   if (!liffId) {
-    return { enabled: false, isInClient: false, lineUserId: null };
+    return {
+      enabled: false,
+      initialized: false,
+      isInClient: false,
+      isLoggedIn: false,
+      lineUserId: null,
+      error: "NEXT_PUBLIC_LIFF_ID is missing",
+    };
   }
 
   try {
@@ -39,31 +58,50 @@ async function doInitLiff(): Promise<LiffInitResult> {
 
     await liff.init({ liffId });
 
-    let lineUserId: string | null = null;
-    try {
-      if (liff.isLoggedIn()) {
-        const profile = await liff.getProfile();
-        lineUserId = profile.userId || null;
-      } else if (liff.isInClient()) {
-        // In LINE client, login can establish context; avoid forcing redirect in normal web.
-        // lineUserId may remain null until user logs in, which is acceptable fallback.
-      }
-    } catch {
-      // Profile may be unavailable depending on LIFF scopes/login state; keep fallback.
+    const isInClient = liff.isInClient();
+    let isLoggedIn = liff.isLoggedIn();
+
+    if (!isLoggedIn && isInClient && loginIfInClient) {
+      liff.login();
+      return {
+        enabled: true,
+        initialized: true,
+        isInClient,
+        isLoggedIn: false,
+        lineUserId: null,
+        error: "Redirecting to LINE login",
+      };
+    }
+
+    if (isLoggedIn) {
+      const profile = await liff.getProfile();
+      return {
+        enabled: true,
+        initialized: true,
+        isInClient,
+        isLoggedIn,
+        lineUserId: profile.userId || null,
+        displayName: profile.displayName,
+      };
     }
 
     return {
       enabled: true,
-      isInClient: liff.isInClient(),
-      lineUserId,
+      initialized: true,
+      isInClient,
+      isLoggedIn,
+      lineUserId: null,
+      error: "Not logged in",
     };
   } catch (error) {
-    // Graceful fallback: normal web mode still works.
     return {
-      enabled: false,
+      enabled: true,
+      initialized: false,
       isInClient: false,
+      isLoggedIn: false,
       lineUserId: null,
       error: error instanceof Error ? error.message : "LIFF init failed",
     };
   }
 }
+'@ | Set-Content -LiteralPath ".\src\lib\liff.ts" -Encoding UTF8
