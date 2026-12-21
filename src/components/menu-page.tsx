@@ -89,7 +89,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [note, setNote] = useState("");
   const [lineUserId, setLineUserId] = useState<string | null>(null);
   const [liffStatus, setLiffStatus] = useState<"idle" | "ready" | "fallback">("idle");
-  const [liffDebug, setLiffDebug] = useState<string>("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,10 +135,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
         const result = await initLiff({ loginIfInClient: true });
         if (cancelled) return;
 
-        setLiffDebug(
-          `enabled=${String(result.enabled)} inClient=${String(result.isInClient)} loggedIn=${String(result.isLoggedIn)} id=${result.lineUserId ?? "null"} err=${result.error ?? "none"}`,
-        );
-
         if (result.lineUserId) {
           setLineUserId(result.lineUserId);
           setLiffStatus("ready");
@@ -155,9 +150,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
         if (idFromQuery) {
           setLineUserId(idFromQuery);
         }
-        setLiffDebug(
-          `err=${err instanceof Error ? err.message : "LIFF init failed"}`,
-        );
         setLiffStatus("fallback");
       }
     })();
@@ -736,9 +728,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     onChange={(e) => setLineUserId(e.target.value || null)}
                     placeholder="LIFF 自動帶入或用 ?lineUserId= 測試"
                   />
-                  {liffDebug && (
-                    <p className="break-all text-[11px] text-ink-muted">{liffDebug}</p>
-                  )}
                 </div>
 
                 {error && (
