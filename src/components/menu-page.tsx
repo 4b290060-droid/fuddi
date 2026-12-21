@@ -92,6 +92,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [activeCategoryId, setActiveCategoryId] = useState<number | "ALL">("ALL");
   const [search, setSearch] = useState("");
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -106,8 +107,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
 
-  // 預訂日期與 15 分鐘區間時段（從下單起算至少 15 分鐘）
-  const referenceNow = now ?? new Date();
+  const referenceNow = useMemo(() => now ?? new Date(), [now]);
   const dateOptions = useMemo(
     () => getUpcomingDateOptions(7, referenceNow),
     [referenceNow],
@@ -203,7 +203,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       .filter((c) => c.items.length > 0);
   }, [categories, activeCategoryId, search]);
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleOpenConfirm(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setCopied(false);
@@ -225,6 +225,11 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       return;
     }
 
+    setIsConfirmModalOpen(true);
+  }
+
+  async function submitOrder() {
+    setError(null);
     const scheduledTime = `${pickupDate} ${effectiveSlot}`;
 
     setIsSubmitting(true);
@@ -250,14 +255,17 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       const data = (await res.json()) as CreatedOrderResponse & { error?: string };
       if (!res.ok) {
         setError(data.error || "建立訂單失敗，請稍後再試。");
+        setIsConfirmModalOpen(false);
         return;
       }
 
       setCreatedOrder(data);
+      setIsConfirmModalOpen(false);
       setIsCartOpen(false);
       clear();
     } catch {
       setError("網路連線異常，請稍後再試。");
+      setIsConfirmModalOpen(false);
     } finally {
       setIsSubmitting(false);
     }
@@ -314,7 +322,6 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                 {cartCount}
               </span>
             </button>
-            
           </div>
         </div>
       </header>
@@ -331,6 +338,11 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   </h2>
                 </div>
                 <div className="flex items-center gap-2">
+                  <Link href={`/orders/${createdOrder.order.id}`}>
+                    <Button type="button" variant="seal" size="sm">
+                      追蹤訂單進度
+                    </Button>
+                  </Link>
                   <Button type="button" variant="outline" size="sm" onClick={handleCopySummary}>
                     {copied ? "已複製明細" : "複製訂單明細"}
                   </Button>
@@ -648,7 +660,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                 )}
               </div>
 
-              <form onSubmit={handleSubmit} className="mt-5 border-t border-line pt-4">
+              <form onSubmit={handleOpenConfirm} className="mt-5 border-t border-line pt-4">
                 <h3 className="mb-3 text-sm font-semibold tracking-[0.08em] text-ink">
                   結帳資訊
                 </h3>
@@ -759,10 +771,10 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     !effectiveSlot
                   }
                 >
-                  {isSubmitting ? "送出中..." : `送出訂單（${formatPrice(total)}）`}
+                  {isSubmitting ? "送出中..." : `確認餐點並送出（${formatPrice(total)}）`}
                 </Button>
                 <p className="mt-3 text-[11px] leading-5 text-ink-muted">
-                  送出後由系統於 server 端重新計算金額並建立訂單。
+                  送出前會先顯示餐點明細供確認，再由 server 端重新計算金額並建立訂單。
                   {lineUserId
                     ? "（已自動帶入 LINE User ID，將隨訂單送出）"
                     : liffStatus === "ready"
@@ -770,6 +782,110 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                       : "（可由 URL 帶入 ?lineUserId= 測試；未設定 LIFF 時以一般網頁模式運作）"}
                 </p>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isConfirmModalOpen && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => !isSubmitting && setIsConfirmModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-sm border border-line bg-paper p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="border-b border-line pb-3">
+              <p className="text-xs tracking-[0.18em] text-seal">CONFIRM ORDER</p>
+              <h3 className="font-serif-title mt-1 text-xl font-bold text-ink">
+                請確認您的餐點內容
+              </h3>
+            </div>
+
+            <div className="mt-4 space-y-3 text-sm">
+              <div className="rounded-sm border border-line bg-paper-deep/50 p-3 text-xs space-y-1">
+                <p>
+                  <span className="text-ink-muted">取餐方式：</span>
+                  <span className="font-medium">
+                    {orderType === "DELIVERY" ? "北港外送" : "自取"}
+                  </span>
+                </p>
+                <p>
+                  <span className="text-ink-muted">聯絡資訊：</span>
+                  <span className="font-medium">
+                    {customerName}（{customerPhone}）
+                  </span>
+                </p>
+                <p>
+                  <span className="text-ink-muted">預約時段：</span>
+                  <span className="font-medium">
+                    {pickupDate} {effectiveSlot}
+                  </span>
+                </p>
+                {orderType === "DELIVERY" && (
+                  <p>
+                    <span className="text-ink-muted">外送地址：</span>
+                    <span className="font-medium">{deliveryAddress}</span>
+                  </p>
+                )}
+                {note.trim() && (
+                  <p>
+                    <span className="text-ink-muted">備註：</span>
+                    <span className="font-medium">{note.trim()}</span>
+                  </p>
+                )}
+              </div>
+
+              <ul className="max-h-52 divide-y divide-dashed divide-line/80 overflow-y-auto">
+                {items.map((item) => (
+                  <li
+                    key={item.menuItemId}
+                    className="flex items-center justify-between py-2"
+                  >
+                    <span>
+                      {item.name} × {item.quantity}
+                    </span>
+                    <span className="tabular-nums">
+                      {formatPrice(item.price * item.quantity)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="space-y-1 border-t border-line pt-3 text-xs">
+                <div className="flex justify-between text-ink-muted">
+                  <span>餐點小計</span>
+                  <span>{formatPrice(subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-ink-muted">
+                  <span>外送運費</span>
+                  <span>{formatPrice(deliveryFee)}</span>
+                </div>
+                <div className="flex justify-between pt-1 text-sm font-bold text-seal">
+                  <span>總計</span>
+                  <span>{formatPrice(total)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={() => setIsConfirmModalOpen(false)}
+              >
+                返回修改
+              </Button>
+              <Button
+                type="button"
+                variant="seal"
+                disabled={isSubmitting}
+                onClick={() => void submitOrder()}
+              >
+                {isSubmitting ? "送出中..." : "確認送出訂單"}
+              </Button>
             </div>
           </div>
         </div>
