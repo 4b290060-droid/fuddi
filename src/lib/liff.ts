@@ -1,5 +1,3 @@
-Set-Location C:\Users\User\online-ordering
-@'
 "use client";
 
 export type LiffInitResult = {
@@ -104,4 +102,3 @@ async function doInitLiff(loginIfInClient: boolean): Promise<LiffInitResult> {
     };
   }
 }
-'@ | Set-Content -LiteralPath ".\src\lib\liff.ts" -Encoding UTF8

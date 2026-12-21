@@ -1,5 +1,3 @@
-Set-Location C:\Users\User\online-ordering
-@'
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -778,4 +776,3 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     </div>
   );
 }
-'@ | Set-Content -LiteralPath ".\src\components\menu-page.tsx" -Encoding UTF8
