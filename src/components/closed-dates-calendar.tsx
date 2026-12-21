@@ -14,7 +14,7 @@ function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
 
-const WEEKDAYS = ["?", "?", "?", "?", "?", "?", "?"];
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
 export function ClosedDatesCalendar({
   closedDates,
@@ -32,7 +32,7 @@ export function ClosedDatesCalendar({
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
-  const [reasonDraft, setReasonDraft] = useState("??");
+  const [reasonDraft, setReasonDraft] = useState("店休");
 
   const closedMap = useMemo(() => {
     const map = new Map<string, ClosedDateItem>();
@@ -66,7 +66,7 @@ export function ClosedDatesCalendar({
         <div>
           <p className="text-xs tracking-[0.18em] text-ink-muted">CLOSED CALENDAR</p>
           <h3 className="font-serif-title text-base font-bold">
-            {year} ? {month + 1} ??????
+            {year} 年 {month + 1} 月公休日設定
           </h3>
         </div>
         <div className="flex items-center gap-2">
@@ -74,14 +74,14 @@ export function ClosedDatesCalendar({
             <Input
               value={reasonDraft}
               onChange={(e) => setReasonDraft(e.target.value)}
-              placeholder="????????"
+              placeholder="公休原因（選填）"
             />
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => shiftMonth(-1)}>
-            ??
+            上月
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => shiftMonth(1)}>
-            ??
+            下月
           </Button>
         </div>
       </div>
@@ -120,14 +120,14 @@ export function ClosedDatesCalendar({
               }`}
               title={
                 closed?.reason
-                  ? `???${closed.reason}`
+                  ? `公休：${closed.reason}`
                   : isClosed
-                    ? "????????"
-                    : "??????"
+                    ? "公休（點擊取消）"
+                    : "點擊設為公休"
               }
             >
               <span className="font-semibold tabular-nums">{cell.day}</span>
-              <span className="text-[10px] opacity-90">{isClosed ? "??" : "??"}</span>
+              <span className="text-[10px] opacity-90">{isClosed ? "公休" : "營業"}</span>
             </button>
           );
         })}
