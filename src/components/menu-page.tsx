@@ -13,7 +13,7 @@ import { getAvailableTimeSlots, getUpcomingDateOptions } from "@/lib/pickup-slot
 const DELIVERY_MIN_SUBTOTAL = 300;
 const DELIVERY_FEE = 0;
 const LAST_ORDER_STORAGE_KEY = "fuddi_last_order_id";
-const CHINESE_NAME_RE = /^[\u4e00-\u9fff\u3400-\u4dbf\u00b7]{2,20}$/;
+const CHINESE_NAME_RE = /^[\u4e00-\u9fff\u3400-\u4dbf·]{2,20}$/;
 
 type MenuItemDTO = { id: number; name: string; price: number; isAvailable: boolean; categoryId: number; };
 type CategoryDTO = { id: number; name: string; items: MenuItemDTO[]; };
@@ -186,10 +186,10 @@ export function MenuPage({ store, categories }: MenuPageProps) {
           <div className="flex items-center gap-3.5">
             <img src="/logo.png" alt={store.name} className="h-14 w-14 shrink-0 rounded-full border border-line bg-paper-deep object-cover" />
             <div>
-              <p className="text-xs tracking-[0.22em] text-ink-muted">BEIGANG \u00b7 MENU &amp; ORDER</p>
+              <p className="text-xs tracking-[0.22em] text-ink-muted">BEIGANG · MENU &amp; ORDER</p>
               <h1 className="font-serif-title mt-1 text-2xl font-bold tracking-[0.08em] sm:text-3xl">{store.name}</h1>
-              <p className="mt-1 text-xs text-ink-muted">{store.address} \u00b7 {store.phone}</p>
-              <p className="mt-1 text-xs text-ink-muted">{hoursSummary} \u00b7 <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal">{businessStatus.label}</span></p>
+              <p className="mt-1 text-xs text-ink-muted">{store.address} · {store.phone}</p>
+              <p className="mt-1 text-xs text-ink-muted">{" "}&middot;{" "}<span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal">{businessStatus.label}</span></p>
             </div>
           </div>
           <div className="flex items-center gap-2">
