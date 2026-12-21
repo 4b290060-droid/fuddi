@@ -7,11 +7,6 @@ import { ClosedDatesCalendar, type ClosedDateItem } from "@/components/closed-da
 import { Input } from "@/components/ui/input";
 
 type OrderingMode = "OPEN" | "PAUSED" | "CLOSED";
-<ClosedDatesCalendar
-  closedDates={closedDates}
-  busy={busyId === "closed-dates"}
-  onToggleDate={handleToggleClosedDate}
-/>
 type AdminTab = "orders" | "inventory" | "revenue" | "history";
 
 export type AdminOrderItem = {
@@ -799,6 +794,11 @@ export function AdminDashboard({
               className="w-64"
             />
           </div>
+          <ClosedDatesCalendar
+  closedDates={closedDates}
+  busy={busyId === "closed-dates"}
+  onToggleDate={handleToggleClosedDate}
+/>
         </section>
 
         <nav className="flex flex-wrap gap-2 border-b border-line pb-3">
