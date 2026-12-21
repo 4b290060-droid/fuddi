@@ -198,6 +198,11 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       return;
     }
 
+    if (!CHINESE_NAME_RE.test(customerName.trim())) {
+      setError("請輸入 2～20 個字的中文聯絡人姓名。");
+      return;
+    }
+
     if (orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL) {
       setError(
         `北港鎮外送需滿 NT$${DELIVERY_MIN_SUBTOTAL}（目前小計 NT$${subtotal}，還差 NT$${remainingForDelivery}）。`,
@@ -281,7 +286,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                 </Button>
                 <p className="mt-3 text-[11px] leading-5 text-ink-muted">
                   送出後由系統於 server 端重新計算金額並建立訂單。
-                  {lineUserId ? "????? LINE ????????????" : "???? LINE ?????????????????"}
+                  {lineUserId ? "已自動帶入 LINE 帳號，送出後將同步通知。" : "未偵測到 LINE 帳號，仍可以一般網頁模式送出訂單。"}
                 </p>
               </form>
             </div>
