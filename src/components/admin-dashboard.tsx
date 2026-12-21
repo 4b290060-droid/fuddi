@@ -408,7 +408,7 @@ export function AdminDashboard({
     setBusyId(`order-${id}`);
     setError(null);
     try {
-       await fetch(`/api/admin/orders/${id}/status`, {
+       const res = await fetch(`/api/admin/orders/${id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
