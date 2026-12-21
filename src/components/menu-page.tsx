@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { getCartCount, getCartSubtotal, useCartStore } from "@/store/cart-store";
-import { formatBusinessHoursSummary, getBusinessStatus } from "@/lib/business-hours";
+import { getBusinessHoursStatus } from "@/lib/business-hours";
 import { formatPrice } from "@/lib/pricing";
 import { getAvailableTimeSlots, getUpcomingDateOptions } from "@/lib/pickup-slots";
 
@@ -74,7 +74,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(LAST_ORDER_STORAGE_KEY);
-      if (saved) setLastOrderId(saved);
+      if (saved) queueMicrotask(() => setLastOrderId(saved));
     } catch {}
   }, []);
 
@@ -83,7 +83,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     let intervalId: ReturnType<typeof setInterval> | undefined;
     const params = new URLSearchParams(window.location.search);
     const idFromQuery = params.get("lineUserId")?.trim() || null;
-    if (idFromQuery) setLineUserId(idFromQuery);
+    if (idFromQuery) queueMicrotask(() => { if (!cancelled) setLineUserId(idFromQuery); });
 
     const msToNextMinute = 60_000 - (Date.now() % 60_000);
     const timeoutId = setTimeout(() => {
@@ -113,8 +113,8 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const total = subtotal;
   const isDeliveryBelowMin = orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL;
   const remainingForDelivery = Math.max(0, DELIVERY_MIN_SUBTOTAL - subtotal);
-  const businessStatus = useMemo(() => getBusinessStatus(now ?? new Date()), [now]);
-  const hoursSummary = useMemo(() => formatBusinessHoursSummary(), []);
+  const businessStatus = useMemo(() => getBusinessHoursStatus(now ?? new Date()), [now]);
+  const hoursSummary = store.businessHours;
 
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -189,7 +189,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
               <p className="text-xs tracking-[0.22em] text-ink-muted">BEIGANG · MENU &amp; ORDER</p>
               <h1 className="font-serif-title mt-1 text-2xl font-bold tracking-[0.08em] sm:text-3xl">{store.name}</h1>
               <p className="mt-1 text-xs text-ink-muted">{store.address} · {store.phone}</p>
-              <p className="mt-1 text-xs text-ink-muted">{" "}&middot;{" "}<span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal">{businessStatus.label}</span></p>
+              <p className="mt-1 text-xs text-ink-muted">{hoursSummary} {"?"} <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>{businessStatus.label}</span></p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -348,7 +348,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     </select>
                   </div>
                 </div>
-                <Textarea label="\u5099\u8a3b\uff08\u9078\u586b\uff09" value={note} onChange={(e) => setNote(e.target.value)} placeholder="\u4f8b\u5982\uff1a\u4e0d\u8981\u8fa3\u3001\u9910\u5177\u5169\u4efd" />
+                <div><label className="mb-1 block text-xs font-medium text-ink">\u5099\u8a3b\uff08\u9078\u586b\uff09</label><textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="\u4f8b\u5982\uff1a\u4e0d\u8981\u8fa3\u3001\u9910\u5177\u5169\u4efd" rows={2} className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-seal focus:outline-none" /></div>
                 <p className="text-[11px] leading-5 text-ink-muted">{lineUserId ? "\u5df2\u81ea\u52d5\u5e36\u5165 LINE \u5e33\u865f\uff0c\u9001\u51fa\u5f8c\u5c07\u540c\u6b65\u901a\u77e5\u3002" : "\u672a\u5075\u6e2c\u5230 LINE \u5e33\u865f\uff0c\u4ecd\u53ef\u4ee5\u4e00\u822c\u7db2\u9801\u6a21\u5f0f\u9001\u51fa\u8a02\u55ae\u3002"}</p>
                 {error && <p className="rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-sm text-seal">{error}</p>}
                 <Button type="submit" variant="seal" className="w-full" disabled={isSubmitting || items.length === 0 || isDeliveryBelowMin || !effectiveSlot}>
