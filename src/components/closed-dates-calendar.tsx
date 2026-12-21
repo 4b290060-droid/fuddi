@@ -14,6 +14,8 @@ function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
 
+const WEEKDAYS = ["?", "?", "?", "?", "?", "?", "?"];
+
 export function ClosedDatesCalendar({
   closedDates,
   busy,
@@ -85,7 +87,7 @@ export function ClosedDatesCalendar({
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center text-xs text-ink-muted">
-        {["?", "?", "?", "?", "?", "?", "?"].map((w) => (
+        {WEEKDAYS.map((w) => (
           <div key={w} className="py-1 font-medium">
             {w}
           </div>
