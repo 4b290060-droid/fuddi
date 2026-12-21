@@ -408,7 +408,7 @@ export function AdminDashboard({
     setBusyId(`order-${id}`);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/orders/${id}/status`, {
+       await fetch(`/api/admin/orders/${id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status }),
@@ -588,14 +588,11 @@ export function AdminDashboard({
     setBusyId(`unblock-${id}`);
     setError(null);
     try {
-      const res = await fetch(
-        `/api/admin/blocked-phones?id=${encodeURIComponent(String(id))}`,
-        { method: "DELETE" },
-      );
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
+      const res = await fetch("/api/admin/blocked-phones", {
+  method: "PATCH",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ id: Number(id), isActive: false }),
+});
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setError(data.error ?? "解除封鎖失敗。");
