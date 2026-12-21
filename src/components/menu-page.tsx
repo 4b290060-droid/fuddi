@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -19,6 +20,9 @@ import {
 
 const DELIVERY_MIN_SUBTOTAL = 300;
 const DELIVERY_FEE = 0;
+const RECENT_ORDERS_STORAGE_KEY = "fuddi_recent_orders_v1";
+const RECENT_ORDERS_EVENT = "fuddi_recent_orders_updated";
+const MAX_RECENT_ORDERS = 10;
 
 type MenuItemDTO = {
   id: number;
@@ -42,6 +46,8 @@ type StoreConfigDTO = {
   phone: string;
   businessHours: string;
   deliveryFee: number;
+  orderingMode?: string;
+  statusNote?: string | null;
 };
 
 type MenuPageProps = {
@@ -68,6 +74,91 @@ type CreatedOrderResponse = {
   };
 };
 
+type RecentOrderRecord = {
+  id: number;
+  type: "PICKUP" | "DELIVERY";
+  status: string;
+  totalAmount: number;
+  createdAt: string;
+};
+
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  PENDING: "待處理",
+  PREPARING: "製作中",
+  READY: "可取餐",
+  OUT_FOR_DELIVERY: "外送中",
+  COMPLETED: "已完成",
+  CANCELLED: "已取消",
+};
+
+function readRecentOrders(): RecentOrderRecord[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_ORDERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is RecentOrderRecord =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof (item as RecentOrderRecord).id === "number" &&
+        typeof (item as RecentOrderRecord).totalAmount === "number",
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentOrder(record: RecentOrderRecord): void {
+  if (typeof window === "undefined") return;
+  try {
+    const current = readRecentOrders().filter((item) => item.id !== record.id);
+    const next = [record, ...current].slice(0, MAX_RECENT_ORDERS);
+    window.localStorage.setItem(RECENT_ORDERS_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new Event(RECENT_ORDERS_EVENT));
+  } catch {
+    // 忽略無痕模式或容量限制錯誤
+  }
+}
+
+function subscribeRecentOrders(onStoreChange: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const handler = (e: Event) => {
+    if (
+      e instanceof StorageEvent &&
+      e.key &&
+      e.key !== RECENT_ORDERS_STORAGE_KEY
+    ) {
+      return;
+    }
+    onStoreChange();
+  };
+  window.addEventListener("storage", handler);
+  window.addEventListener(RECENT_ORDERS_EVENT, handler);
+  return () => {
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(RECENT_ORDERS_EVENT, handler);
+  };
+}
+
+let cachedRecentRaw: string | null = null;
+let cachedRecentSnapshot: RecentOrderRecord[] = [];
+
+function getRecentOrdersSnapshot(): RecentOrderRecord[] {
+  if (typeof window === "undefined") return cachedRecentSnapshot;
+  const raw = window.localStorage.getItem(RECENT_ORDERS_STORAGE_KEY);
+  if (raw === cachedRecentRaw) return cachedRecentSnapshot;
+  cachedRecentRaw = raw;
+  cachedRecentSnapshot = readRecentOrders();
+  return cachedRecentSnapshot;
+}
+
+const SERVER_RECENT_ORDERS_SNAPSHOT: RecentOrderRecord[] = [];
+function getServerRecentOrdersSnapshot(): RecentOrderRecord[] {
+  return SERVER_RECENT_ORDERS_SNAPSHOT;
+}
+
 declare global {
   interface Window {
     liff?: {
@@ -80,6 +171,7 @@ declare global {
 }
 
 export function MenuPage({ store, categories }: MenuPageProps) {
+  const router = useRouter();
   const orderType = useCartStore((s) => s.orderType);
   const items = useCartStore((s) => s.items);
   const setOrderType = useCartStore((s) => s.setOrderType);
@@ -89,10 +181,18 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const removeItem = useCartStore((s) => s.removeItem);
   const clear = useCartStore((s) => s.clear);
 
+  const recentOrders = useSyncExternalStore(
+    subscribeRecentOrders,
+    getRecentOrdersSnapshot,
+    getServerRecentOrdersSnapshot,
+  );
+
   const [activeCategoryId, setActiveCategoryId] = useState<number | "ALL">("ALL");
   const [search, setSearch] = useState("");
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
+  const [isMyOrdersOpen, setIsMyOrdersOpen] = useState(false);
+  const [lookupOrderId, setLookupOrderId] = useState("");
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -186,11 +286,19 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL;
   const remainingForDelivery = Math.max(0, DELIVERY_MIN_SUBTOTAL - subtotal);
 
+  const orderingMode = store.orderingMode ?? "OPEN";
+  const isOrderingClosed = orderingMode !== "OPEN";
+
   const businessStatus = useMemo(
     () => getBusinessHoursStatus(referenceNow),
     [referenceNow],
   );
-  const hoursSummary = store.businessHours;
+  const statusLabel =
+    orderingMode === "PAUSED"
+      ? "暫不接單"
+      : orderingMode === "CLOSED"
+        ? "休息中"
+        : businessStatus.label;
 
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -207,6 +315,15 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     e.preventDefault();
     setError(null);
     setCopied(false);
+
+    if (isOrderingClosed) {
+      setError(
+        orderingMode === "PAUSED"
+          ? "店家目前暫不接單，請稍後再試。"
+          : "店家目前休息中，暫停受理訂單。",
+      );
+      return;
+    }
 
     if (items.length === 0) {
       setError("請先選擇至少一項餐點。");
@@ -259,6 +376,14 @@ export function MenuPage({ store, categories }: MenuPageProps) {
         return;
       }
 
+      writeRecentOrder({
+        id: data.order.id,
+        type: data.order.type,
+        status: data.order.status,
+        totalAmount: data.order.totalAmount,
+        createdAt: new Date().toISOString(),
+      });
+
       setCreatedOrder(data);
       setIsConfirmModalOpen(false);
       setIsCartOpen(false);
@@ -282,6 +407,14 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     }
   }
 
+  function handleLookupSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = lookupOrderId.replace(/[^\d]/g, "");
+    if (!cleaned) return;
+    setIsMyOrdersOpen(false);
+    router.push(`/orders/${cleaned}`);
+  }
+
   return (
     <div className="min-h-screen bg-paper text-ink">
       <header className="border-b border-line bg-paper/95 backdrop-blur">
@@ -303,15 +436,35 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                 {store.address} · {store.phone}
               </p>
               <p className="mt-1 text-xs text-ink-muted">
-                {hoursSummary} ·{" "}
-                <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>
-                  {businessStatus.label}
+                {store.businessHours} ·{" "}
+                <span
+                  className={
+                    !isOrderingClosed && businessStatus.isOpen
+                      ? "text-emerald-700"
+                      : "text-seal"
+                  }
+                >
+                  {statusLabel}
                 </span>
+                {store.statusNote ? ` · ${store.statusNote}` : ""}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsMyOrdersOpen(true)}
+              className="inline-flex items-center gap-2 rounded-sm border border-line bg-paper px-3 py-2 text-xs font-medium text-ink hover:bg-paper-deep"
+            >
+              <span>我的訂單</span>
+              {recentOrders.length > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-[11px] font-bold text-paper tabular-nums">
+                  {recentOrders.length}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setIsCartOpen(true)}
@@ -741,7 +894,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     <textarea
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      placeholder="例如：不要辣、餐具兩份"
+                      placeholder="例如：不要辣、餐具兩份，外送地標"
                       rows={3}
                       className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-muted/60 focus:border-seal"
                     />
@@ -766,12 +919,19 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   className="mt-4 w-full"
                   disabled={
                     isSubmitting ||
+                    isOrderingClosed ||
                     items.length === 0 ||
                     isDeliveryBelowMin ||
                     !effectiveSlot
                   }
                 >
-                  {isSubmitting ? "送出中..." : `確認餐點並送出（${formatPrice(total)}）`}
+                  {isSubmitting
+                    ? "送出中..."
+                    : isOrderingClosed
+                      ? orderingMode === "PAUSED"
+                        ? "目前暫不接單"
+                        : "目前休息中"
+                      : `確認餐點並送出（${formatPrice(total)}）`}
                 </Button>
                 <p className="mt-3 text-[11px] leading-5 text-ink-muted">
                   送出前會先顯示餐點明細供確認，再由 server 端重新計算金額並建立訂單。
@@ -782,6 +942,75 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                       : "（可由 URL 帶入 ?lineUserId= 測試；未設定 LIFF 時以一般網頁模式運作）"}
                 </p>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isMyOrdersOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setIsMyOrdersOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-sm border border-line bg-paper p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-line pb-3">
+              <div>
+                <p className="text-xs tracking-[0.18em] text-ink-muted">MY ORDERS</p>
+                <h3 className="font-serif-title mt-1 text-xl font-bold text-ink">
+                  我的訂單（本機紀錄）
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMyOrdersOpen(false)}
+                className="rounded-sm border border-line px-2.5 py-1 text-xs text-ink hover:bg-paper-deep"
+              >
+                關閉
+              </button>
+            </div>
+
+            <form onSubmit={handleLookupSubmit} className="mt-4 flex gap-2">
+              <Input
+                value={lookupOrderId}
+                onChange={(e) => setLookupOrderId(e.target.value)}
+                placeholder="輸入訂單編號查詢（例如 108）"
+                aria-label="輸入訂單編號查詢"
+              />
+              <Button type="submit" variant="outline" size="sm">
+                查詢
+              </Button>
+            </form>
+
+            <div className="mt-4 max-h-72 space-y-2 overflow-y-auto">
+              {recentOrders.length === 0 ? (
+                <p className="py-8 text-center text-sm text-ink-muted">
+                  此裝置尚無歷史訂單紀錄。
+                </p>
+              ) : (
+                recentOrders.map((order) => (
+                  <Link
+                    key={order.id}
+                    href={`/orders/${order.id}`}
+                    onClick={() => setIsMyOrdersOpen(false)}
+                    className="flex items-center justify-between rounded-sm border border-line bg-paper-deep/40 px-3 py-2.5 text-sm transition hover:border-seal/50 hover:bg-paper-deep"
+                  >
+                    <div>
+                      <p className="font-serif-title font-bold text-ink">
+                        #{order.id} · {order.type === "DELIVERY" ? "外送" : "自取"}
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        {ORDER_STATUS_LABEL[order.status] ?? order.status}
+                      </p>
+                    </div>
+                    <span className="text-sm font-semibold text-seal tabular-nums">
+                      {formatPrice(order.totalAmount)}
+                    </span>
+                  </Link>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -804,7 +1033,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
             </div>
 
             <div className="mt-4 space-y-3 text-sm">
-              <div className="rounded-sm border border-line bg-paper-deep/50 p-3 text-xs space-y-1">
+              <div className="space-y-1 rounded-sm border border-line bg-paper-deep/50 p-3 text-xs">
                 <p>
                   <span className="text-ink-muted">取餐方式：</span>
                   <span className="font-medium">
