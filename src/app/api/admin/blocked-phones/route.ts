@@ -123,21 +123,25 @@ export async function PATCH(request: Request) {
     return badRequest("請提供 id 或 phone。");
   }
 
-  const target = id
-    ? await prisma.blockedPhone.findUnique({ where: { id } })
-    : await prisma.blockedPhone.findUnique({ where: { phone: phone! } });
+  try {
+    const target = id
+      ? await prisma.blockedPhone.findUnique({ where: { id } })
+      : await prisma.blockedPhone.findUnique({ where: { phone: phone! } });
 
-  if (!target) {
-    return badRequest("找不到該黑名單紀錄。", 404);
+    if (!target) {
+      return badRequest("找不到該黑名單紀錄。", 404);
+    }
+
+    const updated = await prisma.blockedPhone.update({
+      where: { id: target.id },
+      data: {
+        ...(typeof body.isActive === "boolean" ? { isActive: body.isActive } : {}),
+        ...(body.reason !== undefined ? { reason: body.reason?.trim() || null } : {}),
+      },
+    });
+
+    return NextResponse.json({ phone: updated });
+  } catch (err) {
+    console.error("[PATCH /api/admin/blocked-phones]", err);
+    return NextResponse.json({ error: "更新黑名單失敗。" }, { status: 500 });
   }
-
-  const updated = await prisma.blockedPhone.update({
-    where: { id: target.id },
-    data: {
-      ...(typeof body.isActive === "boolean" ? { isActive: body.isActive } : {}),
-      ...(body.reason !== undefined ? { reason: body.reason?.trim() || null } : {}),
-    },
-  });
-
-  return NextResponse.json({ phone: updated });
-}
