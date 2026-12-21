@@ -210,6 +210,7 @@ export function AdminDashboard({
   const acknowledgedOrderIdsRef = useRef<Set<string>>(new Set());
 
   const [cleanupMsg, setCleanupMsg] = useState<string | null>(null);
+  const [closedDates, setClosedDates] = useState<ClosedDateItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(initialOrders.length === 0);
   const [busyId, setBusyId] = useState<number | string | null>(null);
