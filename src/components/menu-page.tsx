@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { initLiff } from "@/lib/liff";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -242,32 +243,27 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     }, msToNextMinute);
 
     (async () => {
-      const liffId = process.env.NEXT_PUBLIC_LIFF_ID?.trim();
-      if (!liffId || !window.liff) {
-        if (!cancelled) {
-          if (idFromQuery) setLineUserId(idFromQuery);
-          setLiffStatus("fallback");
-        }
-        return;
-      }
-
       try {
-        await window.liff.init({ liffId });
-        if (window.liff.isLoggedIn()) {
-          const profile = await window.liff.getProfile();
-          if (!cancelled) {
-            setLineUserId(profile.userId || idFromQuery || null);
-            setLiffStatus("ready");
-          }
-        } else if (!cancelled) {
-          if (idFromQuery) setLineUserId(idFromQuery);
+        const result = await initLiff();
+        if (cancelled) return;
+
+        if (result.lineUserId) {
+          setLineUserId(result.lineUserId);
           setLiffStatus("ready");
+          return;
         }
+
+        if (idFromQuery) {
+          setLineUserId(idFromQuery);
+        }
+
+        setLiffStatus(result.enabled ? "ready" : "fallback");
       } catch {
-        if (!cancelled) {
-          if (idFromQuery) setLineUserId(idFromQuery);
-          setLiffStatus("fallback");
+        if (cancelled) return;
+        if (idFromQuery) {
+          setLineUserId(idFromQuery);
         }
+        setLiffStatus("fallback");
       }
     })();
 
