@@ -68,10 +68,13 @@ export async function POST(request: Request) {
     return badRequest("請選擇有效的取餐方式（PICKUP 或 DELIVERY）。");
   }
 
-  const customerName = body.customerName?.trim() ?? "";
-  if (!customerName) {
-    return badRequest("請填寫聯絡人姓名。");
-  }
+  const customerName = typeof body.customerName === "string" ? body.customerName.trim() : "";
+if (!/^[\u4e00-\u9fff\u3400-\u4dbf·]{2,5}$/.test(customerName)) {
+  return NextResponse.json(
+    { error: "聯絡人姓名為必填，且須為 2～5 個中文字。" },
+    { status: 400 },
+  );
+}
 
   const normalizedPhone = normalizePhone(body.customerPhone ?? "");
   if (!isValidTaiwanMobile(normalizedPhone)) {
