@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 export type LiffInitResult = {
   enabled: boolean;
@@ -57,7 +57,7 @@ async function doInitLiff(loginIfInClient: boolean): Promise<LiffInitResult> {
     await liff.init({ liffId });
 
     const isInClient = liff.isInClient();
-    let isLoggedIn = liff.isLoggedIn();
+    const isLoggedIn = liff.isLoggedIn();
 
     if (!isLoggedIn && isInClient && loginIfInClient) {
       liff.login();
