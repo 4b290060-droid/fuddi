@@ -22,20 +22,28 @@ enum OrderStatus {
 }
 
 model StoreConfig {
-  id            Int      @id @default(1)
-  name          String
-  address       String
-  phone         String
-  businessHours String
-  deliveryFee   Int      @default(60)
-orderingMode String  @default("OPEN")
+  id           Int      @id @default(1)
+  name         String
+  address      String
+  phone        String
+  hoursText    String?
+  deliveryFee  Int      @default(60)
+  orderingMode String   @default("OPEN")
   statusNote   String?
-  updatedAt     DateTime @updatedAt
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model StoreClosedDate {
+  id        Int      @id @default(autoincrement())
+  date      String   @unique
+  reason    String?
+  createdAt DateTime @default(now())
 }
 
 model Category {
   id        Int        @id @default(autoincrement())
-  name      String
+  name      String     @unique
   sortOrder Int        @default(0)
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
@@ -50,55 +58,49 @@ model MenuItem {
   imageUrl    String?
   isAvailable Boolean     @default(true)
   categoryId  Int
-  category    Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  category    Category    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   orderItems  OrderItem[]
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
-
-  @@index([categoryId])
 }
 
 model Order {
   id              Int         @id @default(autoincrement())
-  type            OrderType
-  status          OrderStatus @default(PENDING)
   customerName    String
   customerPhone   String
+  type            OrderType
+  status          OrderStatus @default(PENDING)
   deliveryAddress String?
   pickupTime      String?
   note            String?
+  lineUserId      String?
   subtotal        Int
   deliveryFee     Int         @default(0)
   totalAmount     Int
-  lineUserId      String?
   items           OrderItem[]
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
-
-  @@index([lineUserId])
 }
 
 model OrderItem {
   id         Int      @id @default(autoincrement())
   orderId    Int
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItemId Int
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
   name       String
   price      Int
   quantity   Int
   subtotal   Int
-  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
-
-  @@index([orderId])
-  @@index([menuItemId])
-
 }
+
 model BlockedPhone {
-  id          Int      @id @default(autoincrement())
-  phone       String   @unique
-  reason      String?
-  noShowCount Int      @default(1)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        Int       @id @default(autoincrement())
+  phone     String    @unique
+  reason    String?
+  isActive  Boolean   @default(true)
+  blockedAt DateTime  @default(now())
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 }

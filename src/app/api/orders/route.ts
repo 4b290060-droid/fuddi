@@ -122,6 +122,22 @@ export async function POST(request: Request) {
       const reason = storeRow?.statusNote ? `（${storeRow.statusNote}）` : "";
       return badRequest(`目前${label}${reason}，暫時無法建立訂單。`, 409);
     }
+    const targetDate = pickupTime?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? null;
+if (targetDate) {
+  const closed = await prisma.storeClosedDate.findUnique({
+    where: { date: targetDate },
+  });
+  if (closed) {
+    return NextResponse.json(
+      {
+        error: closed.reason
+          ? `${targetDate} 為公休日（${closed.reason}），暫停接單。`
+          : `${targetDate} 為公休日，暫停接單。`,
+      },
+      { status: 409 },
+    );
+  }
+}
 
     // 3. 黑名單檢查
     const blocked = await prisma.blockedPhone.findFirst({
