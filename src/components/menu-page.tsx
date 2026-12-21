@@ -765,7 +765,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     <textarea
                       value={note}
                       onChange={(e) => setNote(e.target.value)}
-                      placeholder="例如：不要辣、餐具兩份"
+                      placeholder="例如：不要辣、餐具兩份，外送地標"
                       rows={3}
                       className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-muted/60 focus:border-seal"
                     />
