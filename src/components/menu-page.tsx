@@ -759,20 +759,33 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                     required
                   />
                   {orderType === "DELIVERY" ? (
-                    <div>
-  <label className="mb-1 block text-xs font-medium text-ink">預計取餐時間（含 15 分鐘備料緩衝） *</label>
-  <select
-    value={pickupTime}
-    onChange={(e) => setPickupTime(e.target.value)}
-    className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink"
-    required
-  >
-    <option value="">請選擇取餐時段</option>
-    {pickupSlots.map((slot) => (
-      <option key={slot} value={slot}>{slot}</option>
-    ))}
-  </select>
-</div>
+                    <Input
+                      label="外送地址 *"
+                      value={deliveryAddress}
+                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      placeholder="雲林縣北港鎮路名、門牌、樓層"
+                      required
+                    />
+                  ) : (
+                    <Input
+                      label="預計取餐時間 *"
+                      value={pickupTime}
+                      onChange={(e) => setPickupTime(e.target.value)}
+                      placeholder="例如 12:30"
+                      required
+                    />
+                  )}
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-ink">
+                      備註（選填）
+                    </label>
+                    <textarea
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="例如：不要辣、餐具兩份，外送地標"
+                      rows={3}
+                      className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-muted/60 focus:border-seal"
+                    />
                   </div>
                   </div>
 
