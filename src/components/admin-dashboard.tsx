@@ -205,7 +205,6 @@ export function AdminDashboard({
   const [newOrderAlert, setNewOrderAlert] = useState<AdminOrder[]>([]);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
-  const hasInitializedOrdersRef = useRef(false);
   const seenOrderIdsRef = useRef<Set<string>>(new Set());
   const acknowledgedOrderIdsRef = useRef<Set<string>>(new Set());
 
@@ -223,45 +222,32 @@ export function AdminDashboard({
   }, [router]);
 
   const syncNewOrderAlert = useCallback((list: AdminOrder[]) => {
-    const allIds = list.map((o) => String(o.id));
-
-    if (!hasInitializedOrdersRef.current) {
-      for (const id of allIds) {
-        seenOrderIdsRef.current.add(id);
-        acknowledgedOrderIdsRef.current.add(id);
-      }
-      hasInitializedOrdersRef.current = true;
-      return;
-    }
-
-    const incomingPending = list.filter((o) => {
+    const pendingUnacked = list.filter((o) => {
       const id = String(o.id);
-      return (
-        o.status === "PENDING" &&
-        !seenOrderIdsRef.current.has(id) &&
-        !acknowledgedOrderIdsRef.current.has(id)
-      );
+      return o.status === "PENDING" && !acknowledgedOrderIdsRef.current.has(id);
     });
 
-    for (const id of allIds) {
-      seenOrderIdsRef.current.add(id);
+    for (const o of list) {
+      seenOrderIdsRef.current.add(String(o.id));
     }
 
-    if (incomingPending.length > 0) {
-      setNewOrderAlert((prev) => {
-        const existingIds = new Set(prev.map((item) => String(item.id)));
-        const merged = [...prev];
-        for (const item of incomingPending) {
-          if (!existingIds.has(String(item.id))) {
-            merged.push(item);
-          }
-        }
-        return merged;
-      });
+    if (pendingUnacked.length === 0) return;
 
-      if (soundEnabledRef.current) {
-        playDingDongChime();
+    let hasTrulyNew = false;
+    setNewOrderAlert((prev) => {
+      const existingIds = new Set(prev.map((item) => String(item.id)));
+      const merged = [...prev];
+      for (const item of pendingUnacked) {
+        if (!existingIds.has(String(item.id))) {
+          merged.push(item);
+          hasTrulyNew = true;
+        }
       }
+      return merged;
+    });
+
+    if (hasTrulyNew && soundEnabledRef.current) {
+      playDingDongChime();
     }
   }, []);
 
@@ -276,13 +262,7 @@ export function AdminDashboard({
         fetch("/api/admin/store-status", { cache: "no-store" }),
       ]);
 
-      if (
-        ordersRes.status === 401 ||
-        revRes.status === 401 ||
-        menuRes.status === 401 ||
-        blockRes.status === 401 ||
-        storeRes.status === 401
-      ) {
+      if (ordersRes.status === 401) {
         handleUnauthorized();
         return;
       }
@@ -441,6 +421,10 @@ export function AdminDashboard({
       if (!res.ok) {
         setError(data.error ?? "更新訂單狀態失敗。");
         return;
+      }
+      if (status !== "PENDING") {
+        acknowledgedOrderIdsRef.current.add(String(id));
+        setNewOrderAlert((prev) => prev.filter((item) => item.id !== id));
       }
       await loadAll();
     } catch {
@@ -636,6 +620,8 @@ export function AdminDashboard({
       : orderingMode === "PAUSED"
         ? "暫不接單"
         : "休息中";
+
+  void seenOrderIdsRef;
 
   return (
     <div className="paper-texture min-h-screen bg-paper text-ink">
@@ -865,7 +851,7 @@ export function AdminDashboard({
                         </ul>
 
                         {isExpanded && (
-                          <div className="my-2.5 rounded-sm border border-line bg-paper-deep/60 p-3 text-xs text-ink-muted space-y-1">
+                          <div className="my-2.5 space-y-1 rounded-sm border border-line bg-paper-deep/60 p-3 text-xs text-ink-muted">
                             <p>下單時間：{formatDateTime(order.createdAt)}</p>
                             <p>更新時間：{formatDateTime(order.updatedAt)}</p>
                             <p>預約時段：{order.pickupTime ?? "-"}</p>
@@ -914,7 +900,7 @@ export function AdminDashboard({
               )}
             </section>
 
-            <section className="rounded-sm border border-line bg-paper p-4 space-y-3">
+            <section className="space-y-3 rounded-sm border border-line bg-paper p-4">
               <h2 className="font-serif-title text-lg font-bold">棄單電話黑名單</h2>
               <form
                 onSubmit={(e) => void handleBlockPhone(e)}
@@ -1006,7 +992,7 @@ export function AdminDashboard({
             {visibleCategories.map((cat) => (
               <div
                 key={cat.id}
-                className="rounded-sm border border-line bg-paper p-4 space-y-2.5"
+                className="space-y-2.5 rounded-sm border border-line bg-paper p-4"
               >
                 <h2 className="font-serif-title text-base font-bold">
                   {cat.name}（{cat.items?.length ?? 0}）
@@ -1068,7 +1054,7 @@ export function AdminDashboard({
             ))}
           </section>
         ) : activeTab === "revenue" ? (
-          <section className="rounded-sm border border-line bg-paper p-5 space-y-4">
+          <section className="space-y-4 rounded-sm border border-line bg-paper p-5">
             <h2 className="font-serif-title text-lg font-bold">營業額總覽</h2>
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-sm border border-line bg-paper-deep p-4">
@@ -1076,18 +1062,14 @@ export function AdminDashboard({
                 <p className="mt-1 text-xl font-bold">
                   {formatMoney(revenue?.todayAmount)}
                 </p>
-                <p className="text-xs text-ink-muted">
-                  {revenue?.todayCount ?? 0} 筆
-                </p>
+                <p className="text-xs text-ink-muted">{revenue?.todayCount ?? 0} 筆</p>
               </div>
               <div className="rounded-sm border border-line bg-paper-deep p-4">
                 <p className="text-xs text-ink-muted">近 7 天有效營業額</p>
                 <p className="mt-1 text-xl font-bold">
                   {formatMoney(revenue?.weekAmount)}
                 </p>
-                <p className="text-xs text-ink-muted">
-                  {revenue?.weekCount ?? 0} 筆
-                </p>
+                <p className="text-xs text-ink-muted">{revenue?.weekCount ?? 0} 筆</p>
               </div>
               <div className="rounded-sm border border-line bg-paper-deep p-4">
                 <p className="text-xs text-ink-muted">近 30 天有效營業額</p>
