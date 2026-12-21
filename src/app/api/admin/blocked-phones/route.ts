@@ -109,18 +109,18 @@ export async function PATCH(request: Request) {
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    return badRequest("無效的 JSON 格式。");
+    return badRequest("??? JSON ???");
   }
 
   if (typeof body.isActive !== "boolean" && body.reason === undefined) {
-    return badRequest("請提供 isActive（布林值）或 reason。");
+    return badRequest("??? isActive?????? reason?");
   }
 
   const id = typeof body.id === "number" && Number.isInteger(body.id) ? body.id : null;
   const phone = body.phone ? normalizePhone(body.phone) : null;
 
   if (!id && !phone) {
-    return badRequest("請提供 id 或 phone。");
+    return badRequest("??? id ? phone?");
   }
 
   try {
@@ -129,7 +129,7 @@ export async function PATCH(request: Request) {
       : await prisma.blockedPhone.findUnique({ where: { phone: phone! } });
 
     if (!target) {
-      return badRequest("找不到該黑名單紀錄。", 404);
+      return badRequest("??????????", 404);
     }
 
     const updated = await prisma.blockedPhone.update({
@@ -143,5 +143,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ phone: updated });
   } catch (err) {
     console.error("[PATCH /api/admin/blocked-phones]", err);
-    return NextResponse.json({ error: "更新黑名單失敗。" }, { status: 500 });
+    return NextResponse.json({ error: "????????" }, { status: 500 });
   }
+}
