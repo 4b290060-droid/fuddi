@@ -1,29 +1,72 @@
 "use client";
 
+
+const CHINESE_NAME_RE = /^[\u4e00-\u9fff\u3400-\u4dbf·]{2,20}$/;
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { getCartCount, getCartSubtotal, useCartStore } from "@/store/cart-store";
+import {
+  getCartCount,
+  getCartSubtotal,
+  useCartStore,
+} from "@/store/cart-store";
 import { getBusinessHoursStatus } from "@/lib/business-hours";
-import { formatPrice } from "@/lib/pricing";
-import { getAvailableTimeSlots, getUpcomingDateOptions } from "@/lib/pickup-slots";
+import { formatPrice, normalizeDeliveryFee } from "@/lib/pricing";
 
-const DELIVERY_MIN_SUBTOTAL = 300;
-const DELIVERY_FEE = 0;
-const LAST_ORDER_STORAGE_KEY = "fuddi_last_order_id";
-const CHINESE_NAME_RE = /^[一-鿿㐀-䶿·]{2,20}$/;
+const BEIGANG_MIN_DELIVERY = 300;
 
-type MenuItemDTO = { id: number; name: string; price: number; isAvailable: boolean; categoryId: number; };
-type CategoryDTO = { id: number; name: string; items: MenuItemDTO[]; };
-type StoreConfigDTO = { name: string; address: string; phone: string; businessHours: string; deliveryFee: number; };
-type MenuPageProps = { store: StoreConfigDTO; categories: CategoryDTO[]; };
-type CreatedOrderResponse = {
-  order: { id: number; type: "PICKUP" | "DELIVERY"; status: string; subtotal: number; deliveryFee: number; totalAmount: number; };
+export interface MenuItemDTO {
+  id: number;
+  name: string;
+  description: string | null;
+  price: number;
+  imageUrl: string | null;
+  isAvailable: boolean;
+  categoryId?: number;
+}
+
+export interface CategoryDTO {
+  id: number;
+  name: string;
+  items: MenuItemDTO[];
+}
+
+export interface StoreConfigDTO {
+  name: string;
+  address: string;
+  phone: string;
+  businessHours: string;
+  deliveryFee: number;
+  orderingMode?: string;
+  statusNote?: string | null;
+}
+
+interface MenuPageProps {
+  store: StoreConfigDTO;
+  categories: CategoryDTO[];
+}
+
+interface CreatedOrderResponse {
+  order: {
+    id: number;
+    type: "PICKUP" | "DELIVERY";
+    status: string;
+    subtotal: number;
+    deliveryFee: number;
+    totalAmount: number;
+    note?: string | null;
+  };
   summary: string;
-  notification?: { linePush?: { attempted: boolean; delivered: boolean; reason?: string; }; };
-};
+  needsOwnerDeliveryConfirmation?: boolean;
+  notification?: {
+    linePush?: {
+      attempted: boolean;
+      delivered: boolean;
+      reason?: string;
+    };
+  };
+}
 
 declare global {
   interface Window {
@@ -34,6 +77,12 @@ declare global {
       getProfile: () => Promise<{ userId: string; displayName?: string }>;
     };
   }
+}
+
+function getInitialQueryLineUserId(): string | null {
+  if (typeof window === "undefined") return null;
+  const id = new URLSearchParams(window.location.search).get("lineUserId")?.trim();
+  return id || null;
 }
 
 export function MenuPage({ store, categories }: MenuPageProps) {
@@ -50,17 +99,16 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [search, setSearch] = useState("");
   const [isCartOpen, setIsCartOpen] = useState(false);
 
-  const dateOptions = useMemo(() => getUpcomingDateOptions(7), []);
-  const [pickupDate, setPickupDate] = useState(() => dateOptions[0]?.value ?? "");
-  const [pickupSlot, setPickupSlot] = useState("");
-
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [pickupTime, setPickupTime] = useState("盡快");
   const [note, setNote] = useState("");
-  const [lineUserId, setLineUserId] = useState<string | null>(null);
-  const [trackOrderIdInput, setTrackOrderIdInput] = useState("");
-  const [lastOrderId, setLastOrderId] = useState<string | null>(null);
+  const [website, setWebsite] = useState(""); // honeypot
+  const [lineUserId, setLineUserId] = useState<string | null>(() =>
+    getInitialQueryLineUserId(),
+  );
+  const [liffStatus, setLiffStatus] = useState<"idle" | "ready" | "fallback">("idle");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,82 +116,138 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
 
-  const timeSlots = useMemo(() => getAvailableTimeSlots(pickupDate), [pickupDate]);
-  const effectiveSlot = timeSlots.includes(pickupSlot) ? pickupSlot : (timeSlots[0] ?? "");
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(LAST_ORDER_STORAGE_KEY);
-      if (saved) queueMicrotask(() => setLastOrderId(saved));
-    } catch {}
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
     let intervalId: ReturnType<typeof setInterval> | undefined;
-    const params = new URLSearchParams(window.location.search);
-    const idFromQuery = params.get("lineUserId")?.trim() || null;
-    if (idFromQuery) queueMicrotask(() => { if (!cancelled) setLineUserId(idFromQuery); });
 
+    const idFromQuery = getInitialQueryLineUserId();
     const msToNextMinute = 60_000 - (Date.now() % 60_000);
     const timeoutId = setTimeout(() => {
       if (cancelled) return;
       setNow(new Date());
-      intervalId = setInterval(() => { if (!cancelled) setNow(new Date()); }, 60_000);
+      intervalId = setInterval(() => {
+        if (!cancelled) setNow(new Date());
+      }, 60_000);
     }, msToNextMinute);
 
     (async () => {
       const liffId = process.env.NEXT_PUBLIC_LIFF_ID?.trim();
-      if (!liffId || !window.liff) return;
+      if (!liffId || !window.liff) {
+        if (!cancelled) {
+          setLiffStatus("fallback");
+        }
+        return;
+      }
+
       try {
         await window.liff.init({ liffId });
         if (window.liff.isLoggedIn()) {
           const profile = await window.liff.getProfile();
-          if (!cancelled && profile.userId) setLineUserId(profile.userId);
+          if (!cancelled) {
+            setLineUserId(profile.userId || idFromQuery || null);
+            setLiffStatus("ready");
+          }
+        } else if (!cancelled) {
+          setLiffStatus("ready");
         }
-      } catch {}
+      } catch {
+        if (!cancelled) {
+          setLiffStatus("fallback");
+        }
+      }
     })();
 
-    return () => { cancelled = true; clearTimeout(timeoutId); if (intervalId) clearInterval(intervalId); };
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+      if (intervalId) clearInterval(intervalId);
+    };
   }, []);
 
   const subtotal = getCartSubtotal(items);
   const cartCount = getCartCount(items);
-  const deliveryFee = DELIVERY_FEE;
-  const total = subtotal;
-  const isDeliveryBelowMin = orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL;
-  const remainingForDelivery = Math.max(0, DELIVERY_MIN_SUBTOTAL - subtotal);
-  const businessStatus = useMemo(() => getBusinessHoursStatus(now ?? new Date()), [now]);
+
+  const trimmedAddress = deliveryAddress.trim();
+  const isBeigangDelivery =
+    orderType === "DELIVERY" && trimmedAddress.includes("北港");
+  const isOutsideBeigangDelivery =
+    orderType === "DELIVERY" &&
+    trimmedAddress.length > 0 &&
+    !trimmedAddress.includes("北港");
+
+  const isDeliveryBelowMin = isBeigangDelivery && subtotal < BEIGANG_MIN_DELIVERY;
+  const remainingForDelivery = Math.max(0, BEIGANG_MIN_DELIVERY - subtotal);
+
+  const deliveryFee =
+    orderType === "PICKUP"
+      ? 0
+      : isBeigangDelivery
+        ? 0
+        : normalizeDeliveryFee(store.deliveryFee);
+  const total = subtotal + deliveryFee;
+
+  const orderingMode = store.orderingMode ?? "OPEN";
+  const isOrderingClosed = orderingMode !== "OPEN";
+  const orderingStatusLabel =
+    orderingMode === "PAUSED"
+      ? "暫不接單"
+      : orderingMode === "CLOSED"
+        ? "休息中"
+        : null;
+
+  const businessStatus = useMemo(
+    () => getBusinessHoursStatus(now ?? new Date()),
+    [now],
+  );
   const hoursSummary = store.businessHours;
 
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
     return categories
       .filter((c) => activeCategoryId === "ALL" || c.id === activeCategoryId)
-      .map((c) => ({ ...c, items: c.items.filter((item) => !q || item.name.toLowerCase().includes(q)) }))
+      .map((c) => ({
+        ...c,
+        items: c.items.filter((item) => !q || item.name.toLowerCase().includes(q)),
+      }))
       .filter((c) => c.items.length > 0);
   }, [categories, activeCategoryId, search]);
 
   async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setCopied(false);
-
-    if (items.length === 0) { setError("請先選擇至少一項餐點。"); return; }
     if (!CHINESE_NAME_RE.test(customerName.trim())) {
       setError("聯絡人姓名為必填，且須為 2～20 個中文字。");
       return;
     }
-    if (orderType === "DELIVERY" && subtotal < DELIVERY_MIN_SUBTOTAL) {
-      setError(`北港鎮外送需滿 NT$${DELIVERY_MIN_SUBTOTAL}（還差 NT$${remainingForDelivery}）。`);
-      return;
-    }
-    if (!pickupDate || !effectiveSlot) {
-      setError("請選擇預約日期與 15 分鐘時段（從現在起算 +15 分鐘）。");
+
+    e.preventDefault();
+    setError(null);
+    setCopied(false);
+
+    if (isOrderingClosed) {
+      setError(
+        store.statusNote
+          ? `目前${orderingStatusLabel}：${store.statusNote}`
+          : `目前${orderingStatusLabel}，暫停線上訂餐。`,
+      );
       return;
     }
 
-    const scheduledLabel = `${pickupDate} ${effectiveSlot}`;
+    if (items.length === 0) {
+      setError("請先選擇至少一項餐點。");
+      return;
+    }
+
+    if (orderType === "DELIVERY" && !trimmedAddress) {
+      setError("外送訂單請填寫送達地址。");
+      return;
+    }
+
+    if (isDeliveryBelowMin) {
+      setError(
+        `北港鎮外送需滿 NT$${BEIGANG_MIN_DELIVERY}（目前小計 NT$${subtotal}，還差 NT$${remainingForDelivery}）。`,
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const res = await fetch("/api/orders", {
@@ -152,20 +256,28 @@ export function MenuPage({ store, categories }: MenuPageProps) {
         body: JSON.stringify({
           type: orderType,
           customerName: customerName.trim(),
-          customerPhone,
-          deliveryAddress: orderType === "DELIVERY" ? deliveryAddress : undefined,
-          pickupTime: scheduledLabel,
-          note: note || undefined,
+          customerPhone: customerPhone.trim(),
+          deliveryAddress: orderType === "DELIVERY" ? trimmedAddress : undefined,
+          pickupTime: orderType === "PICKUP" ? pickupTime.trim() : undefined,
+          note: note.trim() || undefined,
           lineUserId: lineUserId || undefined,
-          items: items.map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity })),
+          website,
+          items: items.map((i) => ({
+            menuItemId: i.menuItemId,
+            quantity: i.quantity,
+          })),
         }),
       });
+
       const data = (await res.json()) as CreatedOrderResponse & { error?: string };
-      if (!res.ok) { setError(data.error || "建立訂單失敗，請稍後再試。"); return; }
+      if (!res.ok) {
+        setError(data.error || "建立訂單失敗，請稍後再試。");
+        return;
+      }
+
       setCreatedOrder(data);
-      setLastOrderId(String(data.order.id));
-      try { window.localStorage.setItem(LAST_ORDER_STORAGE_KEY, String(data.order.id)); } catch {}
       setIsCartOpen(false);
+      setNote("");
       clear();
     } catch {
       setError("網路連線異常，請稍後再試。");
@@ -176,7 +288,13 @@ export function MenuPage({ store, categories }: MenuPageProps) {
 
   async function handleCopySummary() {
     if (!createdOrder?.summary) return;
-    try { await navigator.clipboard.writeText(createdOrder.summary); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setCopied(false); }
+    try {
+      await navigator.clipboard.writeText(createdOrder.summary);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
   }
 
   return (
@@ -184,42 +302,104 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       <header className="border-b border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
           <div className="flex items-center gap-3.5">
-            <img src="/logo.png" alt={store.name} className="h-14 w-14 shrink-0 rounded-full border border-line bg-paper-deep object-cover" />
+            <img
+              src="/logo.png"
+              alt={store.name}
+              className="h-14 w-14 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+            />
             <div>
-              <p className="text-xs tracking-[0.22em] text-ink-muted">BEIGANG · MENU &amp; ORDER</p>
-              <h1 className="font-serif-title mt-1 text-2xl font-bold tracking-[0.08em] sm:text-3xl">{store.name}</h1>
-              <p className="mt-1 text-xs text-ink-muted">{store.address} · {store.phone}</p>
-              <p className="mt-1 text-xs text-ink-muted">{hoursSummary} {"?"} <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>{businessStatus.label}</span></p>
+              <p className="text-xs tracking-[0.22em] text-ink-muted">
+                BEIGANG · MENU &amp; ORDER
+              </p>
+              <h1 className="font-serif-title mt-1 text-2xl font-bold tracking-[0.08em] sm:text-3xl">
+                {store.name}
+              </h1>
+              <p className="mt-1 text-xs text-ink-muted">
+                {store.address} · {store.phone}
+              </p>
+              <p className="mt-1 text-xs text-ink-muted">
+                {hoursSummary} ·{" "}
+                {isOrderingClosed ? (
+                  <span className="font-semibold text-seal">
+                    {orderingStatusLabel}
+                    {store.statusNote ? `（${store.statusNote}）` : ""}
+                  </span>
+                ) : (
+                  <span className={businessStatus.isOpen ? "text-emerald-700" : "text-seal"}>
+                    {businessStatus.label}
+                  </span>
+                )}
+              </p>
             </div>
           </div>
+
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setIsCartOpen(true)} className="inline-flex items-center gap-2 rounded-sm border border-line bg-paper-deep px-3 py-2 text-xs font-medium text-ink hover:bg-paper">
+            <button
+              type="button"
+              onClick={() => setIsCartOpen(true)}
+              className="inline-flex items-center gap-2 rounded-sm border border-line bg-paper-deep px-3 py-2 text-xs font-medium text-ink hover:bg-paper"
+            >
               <span>購物車</span>
-              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-seal px-1.5 text-[11px] font-bold text-white tabular-nums">{cartCount}</span>
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-seal px-1.5 text-[11px] font-bold text-white tabular-nums">
+                {cartCount}
+              </span>
             </button>
-            <Link href="/admin" className="rounded-sm border border-line px-3 py-2 text-xs text-ink-muted hover:bg-paper-deep hover:text-ink">店家後台</Link>
           </div>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+        {isOrderingClosed && (
+          <div className="mb-5 rounded-sm border border-seal/40 bg-[#fff6f5] px-4 py-3 text-sm text-seal">
+            <span className="font-semibold">目前{orderingStatusLabel}</span>
+            {store.statusNote
+              ? `：${store.statusNote}`
+              : "，目前暫停線上訂餐，但您仍可先瀏覽菜單。"}
+          </div>
+        )}
+
         {createdOrder && (
           <Card className="mb-6 border-seal/40 bg-[#fffaf8]">
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs tracking-[0.18em] text-seal">ORDER CONFIRMED</p>
-                  <h2 className="font-serif-title mt-1 text-xl font-bold">訂單已建立（#{createdOrder.order.id}）</h2>
+                  <h2 className="font-serif-title mt-1 text-xl font-bold">
+                    訂單已建立（#{createdOrder.order.id}）
+                  </h2>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Link href={`/orders/${createdOrder.order.id}`}><Button type="button" variant="seal" size="sm">追蹤訂單進度</Button></Link>
-                  <Button type="button" variant="outline" size="sm" onClick={handleCopySummary}>{copied ? "已複製明細" : "複製訂單明細"}</Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setCreatedOrder(null)}>關閉</Button>
+                  <Button type="button" variant="outline" size="sm" onClick={handleCopySummary}>
+                    {copied ? "已複製明細" : "複製訂單明細"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCreatedOrder(null)}
+                  >
+                    關閉
+                  </Button>
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
-              <pre className="whitespace-pre-wrap rounded-sm border border-line bg-paper p-3 text-xs leading-6 text-ink">{createdOrder.summary}</pre>
+            <CardContent className="space-y-2">
+              {createdOrder.needsOwnerDeliveryConfirmation && (
+                <p className="rounded-sm border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                  此地址非雲林縣北港鎮，已標記為「待老闆確認外送與運費」，店家將與您聯繫。
+                </p>
+              )}
+              <pre className="whitespace-pre-wrap rounded-sm border border-line bg-paper p-3 text-xs leading-6 text-ink">
+                {createdOrder.summary}
+              </pre>
+              {createdOrder.notification?.linePush && (
+                <p className="text-xs text-ink-muted">
+                  LINE 推播狀態：
+                  {createdOrder.notification.linePush.delivered
+                    ? "已送出"
+                    : createdOrder.notification.linePush.reason || "未啟用或未綁定"}
+                </p>
+              )}
             </CardContent>
           </Card>
         )}
@@ -227,133 +407,409 @@ export function MenuPage({ store, categories }: MenuPageProps) {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-sm border border-line bg-paper-deep/60 p-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-ink-muted">取餐方式：</span>
-            <button type="button" onClick={() => setOrderType("PICKUP")} className={`rounded-sm px-3 py-1.5 text-xs font-medium ${orderType === "PICKUP" ? "bg-seal text-white" : "border border-line bg-paper text-ink"}`}>自取（免運）</button>
-            <button type="button" onClick={() => setOrderType("DELIVERY")} className={`rounded-sm px-3 py-1.5 text-xs font-medium ${orderType === "DELIVERY" ? "bg-seal text-white" : "border border-line bg-paper text-ink"}`}>北港外送（滿 NT$300 免運）</button>
+            <button
+              type="button"
+              onClick={() => setOrderType("PICKUP")}
+              className={`rounded-sm px-3 py-1.5 text-xs font-medium transition ${
+                orderType === "PICKUP"
+                  ? "bg-seal text-white"
+                  : "border border-line bg-paper text-ink hover:bg-paper-deep"
+              }`}
+            >
+              自取（免運）
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrderType("DELIVERY")}
+              className={`rounded-sm px-3 py-1.5 text-xs font-medium transition ${
+                orderType === "DELIVERY"
+                  ? "bg-seal text-white"
+                  : "border border-line bg-paper text-ink hover:bg-paper-deep"
+              }`}
+            >
+              外送（北港滿 NT$300 免運）
+            </button>
           </div>
-          <div className="w-full sm:w-64"><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜尋餐點名稱..." /></div>
+
+          <div className="w-full sm:w-64">
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜尋餐點名稱..."
+              aria-label="搜尋餐點名稱"
+            />
+          </div>
         </div>
 
         <div className="mb-6 flex flex-wrap gap-2">
-          <button type="button" onClick={() => setActiveCategoryId("ALL")} className={`rounded-sm px-3 py-1.5 text-xs font-medium ${activeCategoryId === "ALL" ? "bg-ink text-paper" : "border border-line bg-paper text-ink-muted"}`}>全部餐點</button>
+          <button
+            type="button"
+            onClick={() => setActiveCategoryId("ALL")}
+            className={`rounded-sm px-3 py-1.5 text-xs font-medium ${
+              activeCategoryId === "ALL"
+                ? "bg-ink text-paper"
+                : "border border-line bg-paper text-ink-muted hover:text-ink"
+            }`}
+          >
+            全部餐點
+          </button>
           {categories.map((cat) => (
-            <button key={cat.id} type="button" onClick={() => setActiveCategoryId(cat.id)} className={`rounded-sm px-3 py-1.5 text-xs font-medium ${activeCategoryId === cat.id ? "bg-ink text-paper" : "border border-line bg-paper text-ink-muted"}`}>{cat.name}</button>
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setActiveCategoryId(cat.id)}
+              className={`rounded-sm px-3 py-1.5 text-xs font-medium ${
+                activeCategoryId === cat.id
+                  ? "bg-ink text-paper"
+                  : "border border-line bg-paper text-ink-muted hover:text-ink"
+              }`}
+            >
+              {cat.name}
+            </button>
           ))}
         </div>
 
         <section className="space-y-8">
-          {filteredCategories.map((category) => (
-            <div key={category.id}>
-              <div className="mb-3 flex items-baseline justify-between border-b border-line pb-2">
-                <h2 className="font-serif-title text-xl font-bold tracking-[0.06em]">{category.name}</h2>
-                <span className="text-xs text-ink-muted">{category.items.length} 品</span>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {category.items.map((item) => {
-                  const cartItem = items.find((i) => i.menuItemId === item.id);
-                  return (
-                    <Card key={item.id}>
-                      <CardContent className="flex items-center justify-between gap-3 py-4">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-ink">{item.name}</p>
-                          <p className="mt-1 text-sm font-semibold text-seal">{formatPrice(item.price)}</p>
-                        </div>
-                        {!item.isAvailable ? (
-                          <span className="rounded-sm bg-paper-deep px-2.5 py-1 text-xs text-ink-muted">已售完</span>
-                        ) : cartItem ? (
-                          <div className="flex items-center gap-1.5">
-                            <button type="button" onClick={() => decrement(item.id)} className="h-8 w-8 rounded-sm border border-line text-sm">−</button>
-                            <span className="w-6 text-center text-sm font-medium tabular-nums">{cartItem.quantity}</span>
-                            <button type="button" onClick={() => increment(item.id)} className="h-8 w-8 rounded-sm border border-seal bg-seal text-sm text-white">+</button>
+          {filteredCategories.length === 0 ? (
+            <Card>
+              <CardContent className="py-10 text-center text-sm text-ink-muted">
+                找不到符合條件的餐點。
+              </CardContent>
+            </Card>
+          ) : (
+            filteredCategories.map((category) => (
+              <div key={category.id}>
+                <div className="mb-3 flex items-baseline justify-between border-b border-line pb-2">
+                  <h2 className="font-serif-title text-xl font-bold tracking-[0.06em]">
+                    {category.name}
+                  </h2>
+                  <span className="text-xs text-ink-muted">{category.items.length} 品</span>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {category.items.map((item) => {
+                    const cartItem = items.find((i) => i.menuItemId === item.id);
+                    return (
+                      <Card key={item.id} className="flex flex-col justify-between">
+                        <CardContent className="flex items-center justify-between gap-3 py-4">
+                          <div className="flex min-w-0 items-center gap-3">
+                            {item.imageUrl && (
+                              <img
+                                src={item.imageUrl}
+                                alt={item.name}
+                                onError={(e) => {
+                                  const el = e.currentTarget;
+                                  if (el.dataset.fallbackApplied) return;
+                                  el.dataset.fallbackApplied = "1";
+                                  el.src = "/logo.png";
+                                }}
+                                className="h-16 w-16 shrink-0 rounded-sm border border-line bg-paper-deep object-cover"
+                              />
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-ink">{item.name}</p>
+                              <p className="mt-1 text-sm font-semibold text-seal">
+                                {formatPrice(item.price)}
+                              </p>
+                            </div>
                           </div>
-                        ) : (
-                          <Button type="button" variant="outline" size="sm" onClick={() => addItem({ menuItemId: item.id, name: item.name, price: item.price })}>加入</Button>
-                        )}
-                      </CardContent>
-                    </Card>
-                  );
-                })}
+
+                          {!item.isAvailable ? (
+                            <span className="rounded-sm bg-paper-deep px-2.5 py-1 text-xs text-ink-muted">
+                              已售完
+                            </span>
+                          ) : cartItem ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => decrement(item.id)}
+                                className="h-8 w-8 rounded-sm border border-line text-sm"
+                                aria-label={`減少 ${item.name}`}
+                              >
+                                −
+                              </button>
+                              <span className="w-6 text-center text-sm font-medium tabular-nums">
+                                {cartItem.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => increment(item.id)}
+                                className="h-8 w-8 rounded-sm border border-seal bg-seal text-sm text-white"
+                                aria-label={`增加 ${item.name}`}
+                              >
+                                +
+                              </button>
+                            </div>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                addItem({
+                                  menuItemId: item.id,
+                                  name: item.name,
+                                  price: item.price,
+                                })
+                              }
+                            >
+                              加入
+                            </Button>
+                          )}
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </section>
+      
+      <section id="order-tracker" className="mt-8 space-y-3 rounded-sm border border-line bg-paper p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-serif-title text-base font-bold">訂單追蹤</h2>
+          <span className="text-xs text-ink-muted">輸入訂單編號或手機查詢最新狀態</span>
+        </div>
+        <p className="text-xs text-ink-muted">
+          送出訂單後可於此追蹤製作進度；若需重新查詢，請重新整理或致電門市。
+        </p>
+      </section>
+    </main>
 
-        <section id="order-tracker" className="mt-10 rounded-sm border border-line bg-paper p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-serif-title text-base font-bold">訂單追蹤</h2>
-            {lastOrderId && (<Link href={`/orders/${lastOrderId}`} className="text-xs font-medium text-seal underline underline-offset-2">查看最近訂單 #{lastOrderId}</Link>)}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <div className="w-48"><Input value={trackOrderIdInput} onChange={(e) => setTrackOrderIdInput(e.target.value.replace(/\D/g, ""))} placeholder="輸入訂單編號（例 19）" /></div>
-            {trackOrderIdInput ? (
-              <Link href={`/orders/${trackOrderIdInput}`}><Button type="button" variant="outline" size="sm">查詢進度</Button></Link>
-            ) : (
-              <Button type="button" variant="outline" size="sm" disabled>查詢進度</Button>
-            )}
-          </div>
-        </section>
-      </main>
-
-      <button type="button" onClick={() => setIsCartOpen(true)} className="fixed bottom-5 right-5 z-40 flex items-center gap-2.5 rounded-full bg-seal px-5 py-3.5 text-sm font-medium text-white shadow-lg">
+      <button
+        type="button"
+        onClick={() => setIsCartOpen(true)}
+        aria-label={`開啟購物車，目前共 ${cartCount} 件`}
+        className="fixed bottom-5 right-5 z-40 flex items-center gap-2.5 rounded-full bg-seal px-5 py-3.5 text-sm font-medium text-white shadow-lg transition hover:opacity-95"
+      >
         <span>購物車</span>
-        <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-amber-300 px-1.5 text-xs font-bold text-ink tabular-nums">{cartCount}</span>
+        <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-amber-300 px-1.5 text-xs font-bold text-ink tabular-nums">
+          {cartCount}
+        </span>
         <span className="text-xs opacity-90">{formatPrice(total)}</span>
       </button>
 
       {isCartOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={() => setIsCartOpen(false)}>
-          <div className="flex h-full w-full max-w-md flex-col bg-paper shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40"
+          onClick={() => setIsCartOpen(false)}
+        >
+          <div
+            className="flex h-full w-full max-w-md flex-col bg-paper shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-line px-5 py-4">
-              <div><p className="text-xs tracking-[0.2em] text-ink-muted">YOUR ORDER</p><h2 className="font-serif-title mt-0.5 text-xl font-bold">購物車 / 結帳</h2></div>
-              <button type="button" onClick={() => setIsCartOpen(false)} className="rounded-sm border border-line px-2.5 py-1 text-xs">關閉</button>
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/logo.png"
+                  alt={store.name}
+                  className="h-9 w-9 shrink-0 rounded-full border border-line bg-paper-deep object-cover"
+                />
+                <div>
+                  <p className="text-xs tracking-[0.2em] text-ink-muted">YOUR ORDER</p>
+                  <h2 className="font-serif-title mt-0.5 text-xl font-bold">
+                    購物車 / 結帳
+                  </h2>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-sm bg-paper-deep px-2.5 py-1 text-xs text-ink-muted">
+                  {orderType === "PICKUP" ? "自取" : "外送"} / {cartCount} 件
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsCartOpen(false)}
+                  className="rounded-sm border border-line px-2.5 py-1 text-xs text-ink hover:bg-paper-deep"
+                >
+                  關閉
+                </button>
+              </div>
             </div>
+
             <div className="flex-1 overflow-y-auto px-5 py-4">
               {items.length === 0 ? (
-                <p className="py-10 text-center text-sm text-ink-muted">尚未選擇餐點。</p>
+                <p className="py-10 text-center text-sm leading-7 text-ink-muted">
+                  尚未選擇餐點。
+                  <br />
+                  關閉後從菜單點「加入」開始點餐。
+                </p>
               ) : (
                 <div className="space-y-3">
                   {items.map((item) => (
-                    <div key={item.menuItemId} className="flex items-center justify-between gap-3 border-b border-dashed border-line/80 pb-3 last:border-0">
-                      <div><p className="text-sm font-medium">{item.name}</p><p className="text-xs text-ink-muted">{formatPrice(item.price)} × {item.quantity}</p></div>
+                    <div
+                      key={item.menuItemId}
+                      className="flex items-center justify-between gap-3 border-b border-dashed border-line/80 pb-3 last:border-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-ink">{item.name}</p>
+                        <p className="mt-0.5 text-xs text-ink-muted">
+                          {formatPrice(item.price)} × {item.quantity}
+                        </p>
+                      </div>
                       <div className="flex items-center gap-1.5">
-                        <button type="button" onClick={() => decrement(item.menuItemId)} className="h-7 w-7 rounded-sm border border-line text-sm">−</button>
-                        <span className="w-6 text-center text-sm tabular-nums">{item.quantity}</span>
-                        <button type="button" onClick={() => increment(item.menuItemId)} className="h-7 w-7 rounded-sm border border-seal bg-seal text-sm text-white">+</button>
-                        <button type="button" onClick={() => removeItem(item.menuItemId)} className="ml-1 text-xs text-ink-muted underline">移除</button>
+                        <button
+                          type="button"
+                          onClick={() => decrement(item.menuItemId)}
+                          className="h-7 w-7 rounded-sm border border-line text-sm"
+                        >
+                          −
+                        </button>
+                        <span className="w-6 text-center text-sm tabular-nums">
+                          {item.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => increment(item.menuItemId)}
+                          className="h-7 w-7 rounded-sm border border-seal bg-seal text-sm text-white"
+                        >
+                          +
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.menuItemId)}
+                          className="ml-1 text-xs text-ink-muted underline underline-offset-2 hover:text-seal"
+                        >
+                          移除
+                        </button>
                       </div>
                     </div>
                   ))}
                 </div>
               )}
+
               <div className="mt-5 border-t border-line pt-4 text-sm">
-                <div className="flex justify-between py-1 text-ink-muted"><span>餐點小計</span><span>{formatPrice(subtotal)}</span></div>
-                <div className="flex justify-between py-1 text-ink-muted"><span>運費</span><span>{formatPrice(deliveryFee)}</span></div>
-                <div className="mt-2 flex justify-between border-t border-line pt-3 text-base font-semibold"><span>總計</span><span className="text-seal">{formatPrice(total)}</span></div>
-                {isDeliveryBelowMin && <p className="mt-2 rounded-sm border border-amber-400/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">北港鎮外送需滿 NT${DELIVERY_MIN_SUBTOTAL}，還差 NT${remainingForDelivery}。</p>}
-              </div>
-              <form onSubmit={handleSubmit} className="mt-5 border-t border-line pt-4 space-y-3">
-                <Input label="聯絡人姓名（中文） *" value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder="請輸入中文姓名" required />
-                <Input label="聯絡電話 *" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="0912-345-678" required />
-                {orderType === "DELIVERY" && (<Input label="外送地址 *" value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} placeholder="北港鎮路名、門牌、樓層" required />)}
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-ink">預約日期 *</label>
-                    <select value={pickupDate} onChange={(e) => setPickupDate(e.target.value)} className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink">
-                      {dateOptions.map((d) => (<option key={d.value} value={d.value}>{d.label}</option>))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-ink">{orderType === "PICKUP" ? "取餐時段 *" : "送達時段 *"}</label>
-                    <select value={effectiveSlot} onChange={(e) => setPickupSlot(e.target.value)} disabled={timeSlots.length === 0} className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink">
-                      {timeSlots.length === 0 ? (<option value="">今日已無可預約時段</option>) : (timeSlots.map((slot) => (<option key={slot} value={slot}>{slot}</option>)))}
-                    </select>
-                  </div>
+                <div className="flex justify-between py-1 text-ink-muted">
+                  <span>餐點小計</span>
+                  <span>{formatPrice(subtotal)}</span>
                 </div>
-                <div><label className="mb-1 block text-xs font-medium text-ink">備註（選填）</label><textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="例如：不要辣、餐具兩份" rows={2} className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-seal focus:outline-none" /></div>
-                <p className="text-[11px] leading-5 text-ink-muted">{lineUserId ? "已自動帶入 LINE 帳號，送出後將同步通知。" : "未偵測到 LINE 帳號，仍可以一般網頁模式送出訂單。"}</p>
-                {error && <p className="rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-sm text-seal">{error}</p>}
-                <Button type="submit" variant="seal" className="w-full" disabled={isSubmitting || items.length === 0 || isDeliveryBelowMin || !effectiveSlot}>
-                  {isSubmitting ? "送出中..." : `送出訂單（${formatPrice(total)}）`}
+                <div className="flex justify-between py-1 text-ink-muted">
+                  <span>
+                    {orderType === "PICKUP"
+                      ? "運費（自取）"
+                      : isOutsideBeigangDelivery
+                        ? "運費（北港鎮外待確認）"
+                        : "運費（北港鎮滿 300 免運）"}
+                  </span>
+                  <span>{formatPrice(deliveryFee)}</span>
+                </div>
+                <div className="mt-2 flex justify-between border-t border-line pt-3 text-base font-semibold text-ink">
+                  <span>總計</span>
+                  <span className="text-seal">{formatPrice(total)}</span>
+                </div>
+                <p className="mt-2 text-xs text-ink-muted">
+                  * 北港鎮滿 NT$300 免外送費；非北港鎮外送不適用此限制，送出後由老闆確認是否外送及運費。
+                </p>
+                {isDeliveryBelowMin && (
+                  <p className="mt-2 rounded-sm border border-amber-400/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    北港鎮外送需滿 NT${BEIGANG_MIN_DELIVERY}，還差 NT${remainingForDelivery}。
+                  </p>
+                )}
+                {isOutsideBeigangDelivery && (
+                  <p className="mt-2 rounded-sm border border-amber-400/70 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                    此地址非雲林縣北港鎮，不適用滿 NT$300 外送限制，送出後將由老闆確認是否外送及運費。
+                  </p>
+                )}
+              </div>
+
+              <form onSubmit={handleSubmit} className="mt-5 border-t border-line pt-4">
+                <h3 className="mb-3 text-sm font-semibold tracking-[0.08em] text-ink">
+                  結帳資訊
+                </h3>
+                <input
+                  type="text"
+                  name="website"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  className="hidden"
+                  tabIndex={-1}
+                  autoComplete="off"
+                />
+
+                <div className="space-y-3">
+                  <Input
+                    label="聯絡人姓名 *"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="您的姓名"
+                    required
+                  />
+                  <Input
+                    label="聯絡電話 *"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="0912-345-678"
+                    required
+                  />
+                  {orderType === "DELIVERY" ? (
+                    <Input
+                      label="外送地址 *"
+                      value={deliveryAddress}
+                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      placeholder="雲林縣北港鎮路名、門牌、樓層"
+                      required
+                    />
+                  ) : (
+                    <Input
+                      label="預計取餐時間 *"
+                      value={pickupTime}
+                      onChange={(e) => setPickupTime(e.target.value)}
+                      placeholder="例如 12:30"
+                      required
+                    />
+                  )}
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-ink">
+                      備註（選填）
+                    </label>
+                    <textarea
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder="例如：不要辣、餐具兩份"
+                      rows={3}
+                      className="w-full rounded-sm border border-line bg-paper px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-muted/60 focus:border-seal"
+                    />
+                  </div>
+                  </div>
+
+                {error && (
+                  <p className="mt-3 rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-sm text-seal">
+                    {error}
+                  </p>
+                )}
+
+                {isOrderingClosed && (
+                  <p className="mt-3 rounded-sm border border-seal/30 bg-[#fff6f5] px-3 py-2 text-xs text-seal">
+                    目前{orderingStatusLabel}
+                    {store.statusNote ? `：${store.statusNote}` : "，暫停線上訂餐。"}
+                  </p>
+                )}
+
+                <Button
+                  type="submit"
+                  variant="seal"
+                  className="mt-4 w-full"
+                  disabled={
+                    isSubmitting ||
+                    items.length === 0 ||
+                    isDeliveryBelowMin ||
+                    isOrderingClosed
+                  }
+                >
+                  {isOrderingClosed
+                    ? `目前${orderingStatusLabel}`
+                    : isSubmitting
+                      ? "送出中..."
+                      : `送出訂單（${formatPrice(total)}）`}
                 </Button>
+                <p className="mt-3 text-[11px] leading-5 text-ink-muted">
+                  送出後由系統於 server 端重新計算金額並建立訂單。
+                  {lineUserId
+                    ? "（已自動帶入 LINE User ID，將隨訂單送出）"
+                    : liffStatus === "ready"
+                      ? "（LIFF 已初始化，若未取得 profile 仍可手動用 URL ?lineUserId= 測試）"
+                      : "（可由 URL 帶入 ?lineUserId= 測試；未設定 LIFF 時以一般網頁模式運作）"}
+                </p>
               </form>
             </div>
           </div>
