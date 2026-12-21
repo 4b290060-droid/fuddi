@@ -542,23 +542,22 @@ export function AdminDashboard({
         deletedCount?: number;
       };
       if (!res.ok) {
-        setCleanupMsg(data.error ?? "?????");
+        setCleanupMsg(data.error ?? "清理失敗。");
         return;
       }
       const deleted = data.deletedOrders ?? data.deletedCount ?? 0;
       setCleanupMsg(
         mode === "all_history"
-          ? `????? ${deleted} ??????`
-          : `??? ${deleted} ? 30 ?????`,
+          ? `已立即清除 ${deleted} 筆歷史訂單。`
+          : `已清理 ${deleted} 筆 30 天前訂單。`,
       );
       await loadAll();
     } catch {
-      setCleanupMsg("??????????");
+      setCleanupMsg("網路異常，清理失敗。");
     } finally {
       setBusyId(null);
     }
   }
-
   async function handleBlockPhone(e: React.FormEvent) {
     e.preventDefault();
     if (!newPhone.trim()) return;
@@ -653,13 +652,466 @@ export function AdminDashboard({
               目前狀態：{modeBadgeLabel}
             </span>
             <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playDingDongChime();
+              }}
+            >
+              {soundEnabled ? "音效：開啟" : "音效：靜音"}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loading || busyId !== null}
+              onClick={() => void loadAll()}
+            >
+              全部重新整理
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void handleLogout()}
+            >
+              登出
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+        {usingDefaultPasscode && (
+          <div className="rounded-sm border border-seal/40 bg-paper-deep px-4 py-2.5 text-xs text-seal">
+            提醒：目前使用預設後台通關碼，正式上線前請務必在環境變數設定自訂的{" "}
+            <code>ADMIN_PASSCODE</code>。
+          </div>
+        )}
+
+        {error && (
+          <div className="rounded-sm border border-seal bg-paper-deep px-4 py-3 text-sm text-seal">
+            {error}
+          </div>
+        )}
+
+        <section className="rounded-sm border border-line bg-paper p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs tracking-[0.2em] text-ink-muted">STORE STATUS</p>
+              <h2 className="font-serif-title text-lg font-bold">營業狀態操控</h2>
+            </div>
+            {storeStatusMsg && (
+              <span className="text-xs text-ink-muted">{storeStatusMsg}</span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={orderingMode === "OPEN" ? "seal" : "outline"}
+              disabled={savingStoreStatus}
+              onClick={() => void handleSaveStoreStatus("OPEN")}
+            >
+              營業中
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={orderingMode === "PAUSED" ? "seal" : "outline"}
+              disabled={savingStoreStatus}
+              onClick={() => void handleSaveStoreStatus("PAUSED")}
+            >
+              暫不接單
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={orderingMode === "CLOSED" ? "seal" : "outline"}
+              disabled={savingStoreStatus}
+              onClick={() => void handleSaveStoreStatus("CLOSED")}
+            >
+              休息中
+            </Button>
+            <Input
+              value={statusNote}
+              onChange={(e) => setStatusNote(e.target.value)}
+              placeholder="公告原因（例：晚餐已售完）"
+              className="w-64"
+            />
+          </div>
+        </section>
+
+        <nav className="flex flex-wrap gap-2 border-b border-line pb-3">
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "orders" ? "seal" : "outline"}
+            onClick={() => setActiveTab("orders")}
+          >
+            即時訂單（{activeOrders.length}）
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "inventory" ? "seal" : "outline"}
+            onClick={() => setActiveTab("inventory")}
+          >
+            庫存管理（{totalMenuCount}）
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "revenue" ? "seal" : "outline"}
+            onClick={() => setActiveTab("revenue")}
+          >
+            營業額
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={activeTab === "history" ? "seal" : "outline"}
+            onClick={() => setActiveTab("history")}
+          >
+            歷史訂單（{historyOrders.length}）
+          </Button>
+        </nav>
+
+        {loading && orders.length === 0 && categories.length === 0 ? (
+          <div className="rounded-sm border border-line bg-paper p-8 text-center text-sm text-ink-muted">
+            載入後台資料中...
+          </div>
+        ) : activeTab === "orders" ? (
+          <div className="space-y-6">
+            <section className="space-y-3">
+              <h2 className="font-serif-title text-lg font-bold">進行中訂單</h2>
+              {activeOrders.length === 0 ? (
+                <div className="rounded-sm border border-line bg-paper p-6 text-sm text-ink-muted">
+                  目前沒有進行中的訂單。
+                </div>
+              ) : (
+                <div className="grid gap-3">
+                  {activeOrders.map((order) => {
+                    const nextStatuses =
+                      NEXT_STATUSES_BY_TYPE[order.type]?.[order.status] ?? [];
+                    const isExpanded = expandedOrderId === order.id;
+                    return (
+                      <article
+                        key={order.id}
+                        className="rounded-sm border border-line bg-paper p-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-2.5">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold">#{order.id}</span>
+                              <span className="rounded-sm bg-paper-deep px-2 py-0.5 text-xs">
+                                {order.type === "DELIVERY" ? "外送" : "自取"}
+                              </span>
+                              <span className="rounded-sm bg-seal px-2 py-0.5 text-xs text-paper">
+                                {ORDER_STATUS_LABEL[order.status] ?? order.status}
+                              </span>
+                              <span className="text-xs text-ink-muted">
+                                {formatDateTime(order.createdAt)}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-sm text-ink">
+                              {order.customerName} · {order.customerPhone}
+                            </p>
+                            <p className="text-xs text-ink-muted">
+                              {order.type === "DELIVERY"
+                                ? `地址：${order.deliveryAddress ?? "-"}`
+                                : `取餐時間：${order.pickupTime ?? "-"}`}
+                              {order.lineUserId ? ` · LINE: ${order.lineUserId}` : ""}
+                            </p>
+                            {order.note && (
+                              <p className="mt-1 text-xs text-seal">備註：{order.note}</p>
+                            )}
+                          </div>
+                          <div className="text-right">
+                            <p className="font-bold text-ink">
+                              {formatMoney(order.totalAmount)}
+                            </p>
+                            <p className="text-xs text-ink-muted">
+                              小計 {formatMoney(order.subtotal)} / 運費{" "}
+                              {formatMoney(order.deliveryFee)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <ul className="my-2.5 space-y-1 text-sm">
+                          {order.items.map((item) => (
+                            <li key={item.id} className="flex justify-between">
+                              <span>
+                                {item.name} × {item.quantity}
+                              </span>
+                              <span className="text-ink-muted">
+                                {formatMoney(item.subtotal)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        {isExpanded && (
+                          <div className="my-2.5 space-y-1 rounded-sm border border-line bg-paper-deep/60 p-3 text-xs text-ink-muted">
+                            <p>下單時間：{formatDateTime(order.createdAt)}</p>
+                            <p>更新時間：{formatDateTime(order.updatedAt)}</p>
+                            <p>預約時段：{order.pickupTime ?? "-"}</p>
+                            <p>外送地址：{order.deliveryAddress ?? "-"}</p>
+                            <p>LINE User ID：{order.lineUserId ?? "未綁定"}</p>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2">
+                          {nextStatuses.map((next) => (
+                            <Button
+                              key={next}
+                              type="button"
+                              size="sm"
+                              variant={next === "CANCELLED" ? "outline" : "seal"}
+                              disabled={busyId !== null}
+                              onClick={() => void updateOrderStatus(order.id, next)}
+                            >
+                              改為 {ORDER_STATUS_LABEL[next] ?? next}
+                            </Button>
+                          ))}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setExpandedOrderId(isExpanded ? null : order.id)
+                            }
+                          >
+                            {isExpanded ? "收合詳情" : "查看詳情"}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busyId !== null}
+                            onClick={() => void handleMarkNoShow(order)}
+                          >
+                            記棄單一次
+                          </Button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            <section className="space-y-3 rounded-sm border border-line bg-paper p-4">
+              <h2 className="font-serif-title text-lg font-bold">棄單電話黑名單</h2>
+              <form
+                onSubmit={(e) => void handleBlockPhone(e)}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <Input
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="電話號碼（例：0912345678）"
+                  className="w-48"
+                />
+                <Input
+                  value={newReason}
+                  onChange={(e) => setNewReason(e.target.value)}
+                  placeholder="封鎖原因（選填）"
+                  className="w-64"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="seal"
+                  disabled={busyId !== null}
+                >
+                  加入黑名單
+                </Button>
+              </form>
+
+              {blockedPhones.length === 0 ? (
+                <p className="text-xs text-ink-muted">目前沒有封鎖電話紀錄。</p>
+              ) : (
+                <div className="divide-y divide-line text-sm">
+                  {blockedPhones.map((row) => (
+                    <div
+                      key={String(row.id)}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <div>
+                        <span className="font-medium">{row.phone}</span>
+                        {typeof row.noShowCount === "number" && (
+                          <span className="ml-2 text-xs text-ink-muted">
+                            棄單 {row.noShowCount} 次
+                          </span>
+                        )}
+                        {row.reason && (
+                          <span className="ml-2 text-xs text-seal">
+                            （{row.reason}）
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId !== null}
+                        onClick={() => void handleUnblockPhone(row.id)}
+                      >
+                        解除
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : activeTab === "inventory" ? (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={categoryFilter === "ALL" ? "seal" : "outline"}
+                onClick={() => setCategoryFilter("ALL")}
+              >
+                全部分類
+              </Button>
+              {categories.map((cat) => (
+                <Button
+                  key={cat.id}
+                  type="button"
+                  size="sm"
+                  variant={categoryFilter === cat.id ? "seal" : "outline"}
+                  onClick={() => setCategoryFilter(cat.id)}
+                >
+                  {cat.name}
+                </Button>
+              ))}
+            </div>
+
+            {visibleCategories.map((cat) => (
+              <div
+                key={cat.id}
+                className="space-y-2.5 rounded-sm border border-line bg-paper p-4"
+              >
+                <h2 className="font-serif-title text-base font-bold">
+                  {cat.name}（{cat.items?.length ?? 0}）
+                </h2>
+                <div className="divide-y divide-line">
+                  {(cat.items ?? []).map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium">{item.name}</span>
+                        <span
+                          className={`rounded-sm px-2 py-0.5 text-xs ${
+                            item.isAvailable
+                              ? "bg-paper-deep text-ink"
+                              : "bg-seal/15 text-seal"
+                          }`}
+                        >
+                          {item.isAvailable ? "供應中" : "已售完"}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          type="number"
+                          value={priceDrafts[item.id] ?? String(item.price)}
+                          onChange={(e) =>
+                            setPriceDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                          className="w-24"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busyId !== null}
+                          onClick={() => void savePrice(item)}
+                        >
+                          改價
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={item.isAvailable ? "outline" : "seal"}
+                          disabled={busyId !== null}
+                          onClick={() => void toggleAvailability(item)}
+                        >
+                          {item.isAvailable ? "設為售完" : "恢復供應"}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </section>
+        ) : activeTab === "revenue" ? (
+          <section className="space-y-4 rounded-sm border border-line bg-paper p-5">
+            <h2 className="font-serif-title text-lg font-bold">營業額總覽</h2>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-sm border border-line bg-paper-deep p-4">
+                <p className="text-xs text-ink-muted">今日有效營業額</p>
+                <p className="mt-1 text-xl font-bold">
+                  {formatMoney(revenue?.todayAmount)}
+                </p>
+                <p className="text-xs text-ink-muted">{revenue?.todayCount ?? 0} 筆</p>
+              </div>
+              <div className="rounded-sm border border-line bg-paper-deep p-4">
+                <p className="text-xs text-ink-muted">近 7 天有效營業額</p>
+                <p className="mt-1 text-xl font-bold">
+                  {formatMoney(revenue?.weekAmount)}
+                </p>
+                <p className="text-xs text-ink-muted">{revenue?.weekCount ?? 0} 筆</p>
+              </div>
+              <div className="rounded-sm border border-line bg-paper-deep p-4">
+                <p className="text-xs text-ink-muted">近 30 天有效營業額</p>
+                <p className="mt-1 text-xl font-bold">
+                  {formatMoney(revenue?.monthAmount)}
+                </p>
+                <p className="text-xs text-ink-muted">
+                  {revenue?.monthCount ?? 0} 筆 · 均單{" "}
+                  {formatMoney(revenue?.avgOrderValue)}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-6 text-sm text-ink-muted">
+              <span>自取小計：{formatMoney(revenue?.pickupAmount)}</span>
+              <span>外送小計：{formatMoney(revenue?.deliveryAmount)}</span>
+            </div>
+          </section>
+        ) : (
+          <section className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-line bg-paper p-4">
+              <div>
+                <h2 className="font-serif-title text-lg font-bold">歷史訂單</h2>
+                <p className="text-xs text-ink-muted">
+                  可清理 30 天前已結案或已取消的訂單。
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {cleanupMsg && (
+                  <span className="text-xs text-ink-muted">{cleanupMsg}</span>
+                )}
+                <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   disabled={busyId !== null}
                   onClick={() => void handleCleanupOrders("30d")}
                 >
-                  ?? 30 ????
+                  清理 30 天前訂單
                 </Button>
                 <Button
                   type="button"
@@ -669,14 +1121,14 @@ export function AdminDashboard({
                   onClick={() => {
                     if (
                       window.confirm(
-                        "????????????? / ??????????????????????",
+                        "確定要立即清除所有「已完成 / 已取消」的歷史訂單與明細嗎？此操作無法復原。",
                       )
                     ) {
                       void handleCleanupOrders("all_history");
                     }
                   }}
                 >
-                  ????
+                  立即清除
                 </Button>
               </div>
             </div>
