@@ -767,13 +767,20 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                       required
                     />
                   ) : (
-                    <Input
-                      label="預計取餐時間 *"
-                      value={pickupTime}
-                      onChange={(e) => setPickupTime(e.target.value)}
-                      placeholder="例如 12:30"
-                      required
-                    />
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-ink">預計取餐時間（含 15 分鐘備料緩衝） *</label>
+                      <select
+                        value={pickupTime}
+                        onChange={(e) => setPickupTime(e.target.value)}
+                        className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink"
+                        required
+                      >
+                        <option value="">請選擇取餐時段</option>
+                        {pickupSlots.map((slot) => (
+                          <option key={slot} value={slot}>{slot}</option>
+                        ))}
+                      </select>
+                    </div>
                   )}
                   <div>
                     <label className="mb-1 block text-xs font-medium text-ink">
