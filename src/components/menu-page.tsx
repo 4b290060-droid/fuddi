@@ -297,13 +297,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                 {cartCount}
               </span>
             </button>
-            <Link
-              href="/admin"
-              className="rounded-sm border border-line px-3 py-2 text-xs text-ink-muted hover:bg-paper-deep hover:text-ink"
-            >
-              店家後台
-            </Link>
-          </div>
+</div>
         </div>
       </header>
 
