@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAdminAuth } from "@/lib/admin-api-guard";
 
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
   } catch {}
   try {
     const cutoff = getCutoffDate();
-    const where =
+    const where: Prisma.OrderWhereInput =
       mode === "all_history"
         ? { status: { in: ["COMPLETED", "CANCELLED"] } }
         : { createdAt: { lt: cutoff }, status: { in: ["COMPLETED", "CANCELLED"] } };
