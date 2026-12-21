@@ -98,12 +98,19 @@ function OrderProgressContent() {
   }, [orderId]);
 
   useEffect(() => {
-    void fetchProgress();
-    const timer = setInterval(() => {
-      void fetchProgress();
-    }, 12_000);
-    return () => clearInterval(timer);
-  }, [fetchProgress]);
+      let active = true;
+      const run = () => {
+        if (!active) return;
+        void fetchProgress();
+      };
+      const initialTimer = setTimeout(run, 0);
+      const timer = setInterval(run, 12_000);
+      return () => {
+        active = false;
+        clearTimeout(initialTimer);
+        clearInterval(timer);
+      };
+    }, [fetchProgress]);
 
   const steps = useMemo(() => {
     if (!order) return STEPS_BY_TYPE.PICKUP;
