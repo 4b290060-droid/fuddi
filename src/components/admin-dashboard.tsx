@@ -303,7 +303,7 @@ export function AdminDashboard({
         const list = Array.isArray(d)
           ? d
           : d.blockedPhones ?? d.phones ?? d.items ?? [];
-        setBlockedPhones(list);
+        setBlockedPhones(Array.isArray(list) ? list.filter((row: BlockedPhoneRow) => row.isActive !== false) : []);
       }
 
       if (storeRes.ok) {
