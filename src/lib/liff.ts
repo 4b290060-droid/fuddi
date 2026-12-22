@@ -19,6 +19,7 @@ export function getLiffId(): string | undefined {
 
 export async function initLiff(options?: {
   loginIfInClient?: boolean;
+  forceRetry?: boolean;
 }): Promise<LiffInitResult> {
   if (typeof window === "undefined") {
     return {
@@ -31,8 +32,17 @@ export async function initLiff(options?: {
     };
   }
 
+  if (options?.forceRetry) {
+    initPromise = null;
+  }
+
   if (!initPromise) {
-    initPromise = doInitLiff(options?.loginIfInClient ?? true);
+    initPromise = doInitLiff(options?.loginIfInClient ?? true).then((res) => {
+      if (!res.initialized || res.error === "Redirecting to LINE login") {
+        initPromise = null;
+      }
+      return res;
+    });
   }
   return initPromise;
 }
