@@ -109,16 +109,39 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       const t = setTimeout(() => setSlotAnchorMs(Date.now()), 0);
       return () => clearTimeout(t);
     }, [isCartOpen]);
+  const pickupDateOptions = useMemo(() => {
+    const baseMs = slotAnchorMs || Date.now();
+    return Array.from({ length: 7 }, (_, offset) => {
+      const d = new Date(baseMs + offset * 24 * 60 * 60 * 1000);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const dd = String(d.getDate()).padStart(2, "0");
+      const value = `${yyyy}-${mm}-${dd}`;
+      const label = offset === 0 ? `???${mm}/${dd}?` : offset === 1 ? `???${mm}/${dd}?` : `${mm}/${dd}`;
+      return { value, label, isToday: offset === 0 };
+    });
+  }, [slotAnchorMs]);
+  const [pickupDate, setPickupDate] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
     const pickupSlots = useMemo(() => {
-      if (!slotAnchorMs) return [];
-      const base = new Date(slotAnchorMs + 15 * 60 * 1000);
-      const startMins = Math.ceil((base.getHours() * 60 + base.getMinutes()) / 15) * 15;
+      const anchor = slotAnchorMs || Date.now();
+      const selectedDay = pickupDateOptions.find((item) => item.value === pickupDate) ?? pickupDateOptions[0];
+      const closeMins = 20 * 60 + 30;
+      const openMins = 10 * 60;
+      let startMins = openMins;
+      if (selectedDay?.isToday) {
+        const base = new Date(anchor + 15 * 60 * 1000);
+        startMins = Math.ceil((base.getHours() * 60 + base.getMinutes()) / 15) * 15;
+      }
       const out: string[] = [];
-      for (let m = Math.max(startMins, 10 * 60); m <= 20 * 60 + 30; m += 15) {
+      for (let m = startMins; m <= closeMins; m += 15) {
+        if (m < 0) continue;
         out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
       }
       return out;
-    }, [slotAnchorMs]);
+    }, [slotAnchorMs, pickupDate, pickupDateOptions]);
   const [note, setNote] = useState("");
   const [website, setWebsite] = useState(""); // honeypot
   const [lineUserId, setLineUserId] = useState<string | null>(() =>
@@ -274,7 +297,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           deliveryAddress: orderType === "DELIVERY" ? trimmedAddress : undefined,
-          pickupTime: orderType === "PICKUP" ? pickupTime.trim() : undefined,
+          pickupTime: orderType === "PICKUP" ? (pickupTime && pickupDate !== pickupDateOptions[0]?.value ? `${pickupDate} ${pickupTime}` : pickupTime) : undefined,
           note: note.trim() || undefined,
           lineUserId: lineUserId || undefined,
           website,
@@ -767,20 +790,36 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                       required
                     />
                   ) : (
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-ink">預計取餐時間（含 15 分鐘備料緩衝） *</label>
-                      <select
-                        value={pickupTime}
-                        onChange={(e) => setPickupTime(e.target.value)}
-                        className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink"
-                        required
-                      >
-                        <option value="">請選擇取餐時段</option>
-                        {pickupSlots.map((slot) => (
-                          <option key={slot} value={slot}>{slot}</option>
-                        ))}
-                      </select>
-                    </div>
+                    <div className="space-y-2">
+  <div>
+    <label className="mb-1 block text-xs font-medium text-ink">?????????? *</label>
+    <select
+      value={pickupDate}
+      onChange={(e) => { setPickupDate(e.target.value); setPickupTime(""); }}
+      className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink"
+      required
+    >
+      {pickupDateOptions.map((d) => (
+        <option key={d.value} value={d.value}>{d.label}</option>
+      ))}
+    </select>
+  </div>
+  <div>
+    <label className="mb-1 block text-xs font-medium text-ink">???????? 15 ??????? *</label>
+    <select
+      value={pickupTime}
+      onChange={(e) => setPickupTime(e.target.value)}
+      className="h-9 w-full rounded-sm border border-line bg-paper px-2.5 text-sm text-ink"
+      disabled={!pickupSlots.length}
+      required
+    >
+      <option value="">{pickupSlots.length ? "???????" : "????????????????"}</option>
+      {pickupSlots.map((slot) => (
+        <option key={slot} value={slot}>{slot}</option>
+      ))}
+    </select>
+  </div>
+</div>
                   )}
                   <div>
                     <label className="mb-1 block text-xs font-medium text-ink">
