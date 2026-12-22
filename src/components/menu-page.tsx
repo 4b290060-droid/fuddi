@@ -117,7 +117,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       const mm = String(d.getMonth() + 1).padStart(2, "0");
       const dd = String(d.getDate()).padStart(2, "0");
       const value = `${yyyy}-${mm}-${dd}`;
-      const label = offset === 0 ? `???${mm}/${dd}?` : offset === 1 ? `???${mm}/${dd}?` : `${mm}/${dd}`;
+      const label = offset === 0 ? `\u4eca\u5929\uff08${mm}/${dd}\uff09` : offset === 1 ? `\u660e\u5929\uff08${mm}/${dd}\uff09` : `${mm}/${dd}`;
       return { value, label, isToday: offset === 0 };
     });
   }, [slotAnchorMs]);
@@ -792,7 +792,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                   ) : (
                     <div className="space-y-2">
   <div>
-    <label className="mb-1 block text-xs font-medium text-ink">?????????? *</label>
+    <label className="mb-1 block text-xs font-medium text-ink">取餐日期（支援預訂） *</label>
     <select
       value={pickupDate}
       onChange={(e) => { setPickupDate(e.target.value); setPickupTime(""); }}
@@ -805,7 +805,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
     </select>
   </div>
   <div>
-    <label className="mb-1 block text-xs font-medium text-ink">???????? 15 ??????? *</label>
+    <label className="mb-1 block text-xs font-medium text-ink">預計取餐時間（含 15 分鐘備料緩衝） *</label>
     <select
       value={pickupTime}
       onChange={(e) => setPickupTime(e.target.value)}
@@ -813,7 +813,7 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       disabled={!pickupSlots.length}
       required
     >
-      <option value="">{pickupSlots.length ? "???????" : "????????????????"}</option>
+      <option value="">{pickupSlots.length ? "請選擇取餐時段" : "今日已無可選時段，請改選預訂日期"}</option>
       {pickupSlots.map((slot) => (
         <option key={slot} value={slot}>{slot}</option>
       ))}
