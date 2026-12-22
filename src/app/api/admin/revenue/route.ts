@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       },
     });
 
-    const validOrders = orders.filter((o) => o.status !== "CANCELLED");
+    const validOrders = orders.filter((o) => o.status === "COMPLETED");
     const todayOrders = validOrders.filter((o) => o.createdAt >= startOfToday);
     const weekOrders = validOrders.filter((o) => o.createdAt >= days7Ago);
 
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
       orderCountToday: todayOrders.length,
       orderCount7d: weekOrders.length,
       orderCount30d: validOrders.length,
-      cancelledCount30d: orders.length - validOrders.length,
+      cancelledCount30d: orders.filter((o) => o.status === "CANCELLED").length,
       pickupRevenue30d,
       deliveryRevenue30d,
       avgOrderValue30d,
