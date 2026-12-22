@@ -643,14 +643,39 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
         </p>
       </section>
     {isConfirmOpen ? (
-  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-    <div className="w-full max-w-sm rounded-sm border border-line bg-paper p-5 shadow-lg">
+  <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4">
+    <div className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-sm border border-line bg-paper p-5 shadow-xl">
       <p className="text-xs tracking-[0.16em] text-seal">CONFIRM ORDER</p>
-      <h3 className="mt-1 text-lg font-bold text-ink">確認送出訂單？</h3>
-      <p className="mt-2 text-sm text-ink/75">請再次核對取餐方式、日期與時段，確認後將正式建立訂單。</p>
+      <h3 className="mt-1 text-lg font-bold text-ink">{"確認送出訂單與餐點明細"}</h3>
+      <div className="mt-3 space-y-1.5 rounded-sm border border-line/70 bg-[#fffaf8] p-3 text-xs text-ink/85">
+        <div>{"取餐方式："}{orderType === "PICKUP" ? "自取" : "外送"}</div>
+        {orderType === "PICKUP" && pickupTime ? <div>{"取餐時間："}{pickupDate} {pickupTime}</div> : null}
+        {orderType !== "PICKUP" && deliveryAddress ? <div>{"送達地址："}{deliveryAddress}</div> : null}
+        {note?.trim() ? <div>{"備註："}{note.trim()}</div> : null}
+      </div>
+      <div className="mt-3 divide-y divide-line/60 rounded-sm border border-line/70 bg-paper">
+        {cart.map((row) => {
+          const item = row.item ?? row;
+          const qty = row.qty ?? row.quantity ?? 1;
+          const price = Number(item.price ?? row.price ?? 0);
+          return (
+            <div key={String(item.id ?? row.id)} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <div className="min-w-0">
+                <div className="truncate font-medium text-ink">{item.name ?? row.name}</div>
+                <div className="text-xs text-ink/60">NT${price} x {qty}</div>
+              </div>
+              <div className="shrink-0 font-medium text-ink">NT${price * qty}</div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-sm font-bold text-ink">
+        <span>{"合計金額"}</span>
+        <span>NT${typeof totalAmount === "number" ? totalAmount : cart.reduce((sum, row) => { const item = row.item ?? row; const qty = row.qty ?? row.quantity ?? 1; const price = Number(item.price ?? row.price ?? 0); return sum + price * qty; }, 0)}</span>
+      </div>
       <div className="mt-4 flex justify-end gap-2">
-        <button type="button" onClick={() => setIsConfirmOpen(false)} className="rounded-sm border border-line px-3 py-1.5 text-sm text-ink">返回修改</button>
-        <button type="button" disabled={isSubmitting} onClick={() => { setIsConfirmOpen(false); void handleSubmitConfirmed(); }} className="rounded-sm bg-seal px-3 py-1.5 text-sm font-medium text-white">{isSubmitting ? "送出中..." : "確認送出"}</button>
+        <button type="button" onClick={() => setIsConfirmOpen(false)} className="rounded-sm border border-line px-3 py-1.5 text-sm text-ink">{"返回修改"}</button>
+        <button type="button" disabled={isSubmitting} onClick={() => { setIsConfirmOpen(false); void submitOrderConfirmed(); }} className="rounded-sm bg-seal px-4 py-1.5 text-sm font-medium text-white">{isSubmitting ? "送出中..." : "確認明細並送出"}</button>
       </div>
     </div>
   </div>
