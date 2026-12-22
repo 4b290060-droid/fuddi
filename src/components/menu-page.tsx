@@ -3,7 +3,7 @@ import Link from "next/link";
 
 
 const CHINESE_NAME_RE = /^[\u4e00-\u9fff\u3400-\u4dbf·]{2,20}$/;
-import { useEffect, useMemo, useState } from "react";
+import {useEffect, useMemo, useState, useSyncExternalStore} from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -151,7 +151,22 @@ export function MenuPage({ store, categories }: MenuPageProps) {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const LAST_ORDER_EVENT = "fuddi:last-order-id";
+function subscribeLastOrderId(cb: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const handler = () => cb();
+  window.addEventListener("storage", handler);
+  window.addEventListener(LAST_ORDER_EVENT, handler);
+  return () => { window.removeEventListener("storage", handler); window.removeEventListener(LAST_ORDER_EVENT, handler); };
+}
+function getLastOrderIdSnapshot(): string | null {
+  if (typeof window === "undefined") return null;
+  try { return window.localStorage.getItem("fuddi_last_order_id"); } catch { return null; }
+}
   const [createdOrder, setCreatedOrder] = useState<CreatedOrderResponse | null>(null);
+  const storedOrderId = useSyncExternalStore(subscribeLastOrderId, getLastOrderIdSnapshot, () => null);
+  const lastOrderId = createdOrder?.order?.id ? String(createdOrder.order.id) : storedOrderId;
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
 
@@ -251,13 +266,19 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       .filter((c) => c.items.length > 0);
   }, [categories, activeCategoryId, search]);
 
-  async function handleSubmit(e: React.FormEvent) {
+    function handleSubmit(e: React.FormEvent) {
+    e?.preventDefault();
+    if (isSubmitting) return;
+    setError(null);
+    setIsConfirmOpen(true);
+  }
+async function handleSubmitConfirmed(e?: React.FormEvent) {
     if (!CHINESE_NAME_RE.test(customerName.trim())) {
       setError("聯絡人姓名為必填，且須為 2～20 個中文字。");
       return;
     }
 
-    e.preventDefault();
+    e?.preventDefault();
     setError(null);
     setCopied(false);
 
@@ -383,7 +404,13 @@ export function MenuPage({ store, categories }: MenuPageProps) {
                 {cartCount}
               </span>
             </button>
-          </div>
+                      <Link
+              href={(createdOrder?.order?.id ?? lastOrderId) ? `/orders/${encodeURIComponent(String(createdOrder?.order?.id ?? lastOrderId))}` : "/orders"}
+              className="inline-flex h-9 items-center rounded-sm border border-line bg-paper px-3 text-xs font-medium text-ink hover:bg-ink/5"
+            >
+              我的訂單
+            </Link>
+</div>
         </div>
       </header>
 
@@ -615,7 +642,20 @@ export function MenuPage({ store, categories }: MenuPageProps) {
           送出訂單後可於此追蹤製作進度；若需重新查詢，請重新整理或致電門市。
         </p>
       </section>
-    </main>
+    {isConfirmOpen ? (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="w-full max-w-sm rounded-sm border border-line bg-paper p-5 shadow-lg">
+      <p className="text-xs tracking-[0.16em] text-seal">CONFIRM ORDER</p>
+      <h3 className="mt-1 text-lg font-bold text-ink">確認送出訂單？</h3>
+      <p className="mt-2 text-sm text-ink/75">請再次核對取餐方式、日期與時段，確認後將正式建立訂單。</p>
+      <div className="mt-4 flex justify-end gap-2">
+        <button type="button" onClick={() => setIsConfirmOpen(false)} className="rounded-sm border border-line px-3 py-1.5 text-sm text-ink">返回修改</button>
+        <button type="button" disabled={isSubmitting} onClick={() => { setIsConfirmOpen(false); void handleSubmitConfirmed(); }} className="rounded-sm bg-seal px-3 py-1.5 text-sm font-medium text-white">{isSubmitting ? "送出中..." : "確認送出"}</button>
+      </div>
+    </div>
+  </div>
+) : null}
+</main>
 
       <button
         type="button"
