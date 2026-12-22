@@ -76,7 +76,6 @@ declare global {
       isLoggedIn: () => boolean;
       isInClient?: () => boolean;
       login?: (params?: { redirectUri?: string }) => void;
-      login: () => void;
       getProfile: () => Promise<{ userId: string; displayName?: string }>;
     };
   }
