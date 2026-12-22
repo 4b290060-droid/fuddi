@@ -318,3 +318,49 @@ if (targetDate) {
     );
   }
 }
+function maskCustomerName(name: string): string {
+  const chars = Array.from(name.trim());
+  if (chars.length <= 1) return chars[0] ?? "";
+  if (chars.length === 2) return `${chars[0]}*`;
+  return `${chars[0]}${"*".repeat(chars.length - 2)}${chars[chars.length - 1]}`;
+}
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const rawPhone = searchParams.get("phone") ?? "";
+  const normalizedPhone = rawPhone.replace(/\D/g, "");
+  if (!isValidTaiwanMobile(normalizedPhone)) {
+    return badRequest("?????? 10 ????????09 ????");
+  }
+  try {
+    const orders = await prisma.order.findMany({
+      where: { customerPhone: normalizedPhone },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        customerName: true,
+        pickupTime: true,
+        subtotal: true,
+        deliveryFee: true,
+        createdAt: true,
+      },
+    });
+    return NextResponse.json({
+      orders: orders.map((o) => ({
+        id: o.id,
+        type: o.type,
+        status: o.status,
+        customerNameMasked: maskCustomerName(o.customerName),
+        pickupTime: o.pickupTime,
+        total: Number(o.subtotal ?? 0) + Number(o.deliveryFee ?? 0),
+        createdAt: o.createdAt,
+      })),
+    });
+  } catch (err) {
+    console.error("[GET /api/orders]", err);
+    return NextResponse.json({ error: "???????" }, { status: 500 });
+  }
+}
