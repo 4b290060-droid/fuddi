@@ -74,6 +74,8 @@ declare global {
     liff?: {
       init: (args: { liffId: string }) => Promise<void>;
       isLoggedIn: () => boolean;
+      isInClient?: () => boolean;
+      login?: (params?: { redirectUri?: string }) => void;
       login: () => void;
       getProfile: () => Promise<{ userId: string; displayName?: string }>;
     };
@@ -203,6 +205,9 @@ function getLastOrderIdSnapshot(): string | null {
           }
         } else if (!cancelled) {
           setLiffStatus("ready");
+          if (!idFromQuery && window.liff.isInClient?.() && typeof window.liff.login === "function") {
+            window.liff.login();
+          }
         }
       } catch {
         if (!cancelled) {
