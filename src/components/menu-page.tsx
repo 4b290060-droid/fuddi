@@ -654,28 +654,27 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
         {note?.trim() ? <div>{"備註："}{note.trim()}</div> : null}
       </div>
       <div className="mt-3 divide-y divide-line/60 rounded-sm border border-line/70 bg-paper">
-        {cart.map((row) => {
-          const item = row.item ?? row;
-          const qty = row.qty ?? row.quantity ?? 1;
-          const price = Number(item.price ?? row.price ?? 0);
+        {items.map((row) => {
+          const qty = Number(row.quantity ?? 1);
+          const price = Number(row.price ?? 0);
           return (
-            <div key={String(item.id ?? row.id)} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+            <div key={String(row.menuItemId)} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
               <div className="min-w-0">
-                <div className="truncate font-medium text-ink">{item.name ?? row.name}</div>
-                <div className="text-xs text-ink/60">NT${price} x {qty}</div>
+                <div className="truncate font-medium text-ink">{row.name}</div>
+                <div className="text-xs text-ink/60">{formatPrice(price)} x {qty}</div>
               </div>
-              <div className="shrink-0 font-medium text-ink">NT${price * qty}</div>
+              <div className="shrink-0 font-medium text-ink">{formatPrice(price * qty)}</div>
             </div>
           );
         })}
       </div>
       <div className="mt-3 flex items-center justify-between border-t border-line pt-3 text-sm font-bold text-ink">
         <span>{"合計金額"}</span>
-        <span>NT${typeof totalAmount === "number" ? totalAmount : cart.reduce((sum, row) => { const item = row.item ?? row; const qty = row.qty ?? row.quantity ?? 1; const price = Number(item.price ?? row.price ?? 0); return sum + price * qty; }, 0)}</span>
+        <span>{formatPrice(total)}</span>
       </div>
       <div className="mt-4 flex justify-end gap-2">
         <button type="button" onClick={() => setIsConfirmOpen(false)} className="rounded-sm border border-line px-3 py-1.5 text-sm text-ink">{"返回修改"}</button>
-        <button type="button" disabled={isSubmitting} onClick={() => { setIsConfirmOpen(false); void submitOrderConfirmed(); }} className="rounded-sm bg-seal px-4 py-1.5 text-sm font-medium text-white">{isSubmitting ? "送出中..." : "確認明細並送出"}</button>
+        <button type="button" disabled={isSubmitting} onClick={() => { setIsConfirmOpen(false); void handleSubmitConfirmed(); }} className="rounded-sm bg-seal px-4 py-1.5 text-sm font-medium text-white">{isSubmitting ? "送出中..." : "確認明細並送出"}</button>
       </div>
     </div>
   </div>
