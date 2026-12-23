@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { normalizeDeliveryFee } from "@/lib/pricing";
 import { MenuPage } from "@/components/menu-page";
+export const dynamic = "force-dynamic";
 
 const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
   丼飯: "/images/chicken-leg-don.jpg",
