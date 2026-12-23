@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 import Link from "next/link";
 
 
@@ -18,6 +18,7 @@ import {
   isClosedDate,
 } from "@/lib/business-hours";
 import { formatPrice, normalizeDeliveryFee } from "@/lib/pricing";
+import { initLiff } from "@/lib/liff";
 
 const BEIGANG_MIN_DELIVERY = 300;
 
@@ -216,33 +217,23 @@ function getLastOrderIdSnapshot(): string | null {
     }, msToNextMinute);
 
     (async () => {
-      const liffId = process.env.NEXT_PUBLIC_LIFF_ID?.trim();
-      if (!liffId || !window.liff) {
-        if (!cancelled) {
-          setLiffStatus("fallback");
+      const res = await initLiff({ loginIfInClient: !idFromQuery });
+      if (cancelled) return;
+
+      if (!res.enabled || !res.initialized) {
+        if (idFromQuery) {
+          setLineUserId(idFromQuery);
         }
+        setLiffStatus("fallback");
         return;
       }
 
-      try {
-        await window.liff.init({ liffId });
-        if (window.liff.isLoggedIn()) {
-          const profile = await window.liff.getProfile();
-          if (!cancelled) {
-            setLineUserId(profile.userId || idFromQuery || null);
-            setLiffStatus("ready");
-          }
-        } else if (!cancelled) {
-          setLiffStatus("ready");
-          if (!idFromQuery && window.liff.isInClient?.() && typeof window.liff.login === "function") {
-            window.liff.login();
-          }
-        }
-      } catch {
-        if (!cancelled) {
-          setLiffStatus("fallback");
-        }
+      if (res.lineUserId) {
+        setLineUserId(res.lineUserId);
+      } else if (idFromQuery) {
+        setLineUserId(idFromQuery);
       }
+      setLiffStatus("ready");
     })();
 
     return () => {
