@@ -1,5 +1,6 @@
 ﻿"use client";
 import Link from "next/link";
+import { useState } from "react";
 
 
 const CHINESE_NAME_RE = /^[\u4e00-\u9fff\u3400-\u4dbf·]{2,20}$/;
@@ -90,7 +91,35 @@ function getInitialQueryLineUserId(): string | null {
   const id = new URLSearchParams(window.location.search).get("lineUserId")?.trim();
   return id || null;
 }
+function MenuItemImage({
+  imageUrl,
+  name,
+}: {
+  imageUrl: string | null;
+  name: string;
+}) {
+  const cleanUrl = imageUrl?.trim() || "";
+  const [failed, setFailed] = useState(false);
 
+  const showLogo = !cleanUrl || failed;
+
+  return (
+    <img
+      src={showLogo ? "/logo.png?v=2" : cleanUrl}
+      alt={name}
+      className={
+        showLogo
+          ? "h-16 w-16 shrink-0 rounded-lg bg-paper-deep object-contain p-1"
+          : "h-16 w-16 shrink-0 rounded-lg object-cover"
+      }
+      onError={() => {
+        if (!showLogo) {
+          setFailed(true);
+        }
+      }}
+    />
+  );
+}
 export function MenuPage({ store, categories }: MenuPageProps) {
   const orderType = useCartStore((s) => s.orderType);
   const items = useCartStore((s) => s.items);
@@ -537,20 +566,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                   : "border border-line bg-paper text-ink-muted hover:text-ink"
               }`}
             >
-              {cat.name}
-            </button>
-          ))}
-        </div>
-
-        <section className="space-y-8">
-          {filteredCategories.length === 0 ? (
-            <Card>
-              <CardContent className="py-10 text-center text-sm text-ink-muted">
-                找不到符合條件的餐點。
-              </CardContent>
-            </Card>
-          ) : (
-            filteredCategories.map((category) => (
+   <MenuItemImage imageUrl={item.imageUrl} name={item.name} />
               <div key={category.id}>
                 <div className="mb-3 flex items-baseline justify-between border-b border-line pb-2">
                   <h2 className="font-serif-title text-xl font-bold tracking-[0.06em]">
