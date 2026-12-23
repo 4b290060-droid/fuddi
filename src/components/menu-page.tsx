@@ -578,22 +578,11 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                       <Card key={item.id} className="flex flex-col justify-between">
                         <CardContent className="flex items-center justify-between gap-3 py-4">
                           <div className="flex min-w-0 items-center gap-3">
-                          {item.imageUrl && (
-  <img
-                              src={item.imageUrl || "/logo.png"}
-                              alt={item.name}
-                              className={`h-16 w-16 shrink-0 rounded-lg ${
-                                item.imageUrl ? "object-cover" : "bg-paper-deep object-contain p-1"
-                              }`}
-                              onError={(e) => {
-                                const img = e.currentTarget;
-                                if (img.dataset.fallbackApplied) return;
-                                img.dataset.fallbackApplied = "1";
-                                img.src = "/logo.png";
-                                img.className = "h-16 w-16 shrink-0 rounded-lg bg-paper-deep object-contain p-1";
-                              }}
-                            />
-)}
+                          <MenuItemImage
+                            key={`${item.id}-${item.imageUrl ?? "none"}`}
+                            imageUrl={item.imageUrl}
+                            name={item.name}
+                          />
                             <div className="min-w-0">
                               <p className="text-sm font-medium text-ink">{item.name}</p>
                               <p className="mt-1 text-sm font-semibold text-seal">
@@ -965,7 +954,6 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
     </div>
   );
 }
-
 
 
 
