@@ -544,6 +544,7 @@ export function AdminDashboard({
     date: string,
     isCurrentlyClosed: boolean,
     reason: string | null,
+    period?: "FULL" | "AM" | "PM",
   ) {
     setBusyId("closed-dates");
     setError(null);
@@ -555,7 +556,11 @@ export function AdminDashboard({
         : await fetch("/api/admin/closed-dates", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ date, reason }),
+            body: JSON.stringify({
+              date,
+              reason,
+              period: period === "AM" || period === "PM" ? period : "FULL",
+            }),
           });
       if (res.status === 401) {
         handleUnauthorized();
