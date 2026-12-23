@@ -568,16 +568,19 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                           <div className="flex min-w-0 items-center gap-3">
                           {item.imageUrl && (
   <img
-    src={item.imageUrl}
-    alt={item.name}
-    className="h-16 w-16 shrink-0 rounded-lg object-cover"
-    onError={(e) => {
-      const img = e.currentTarget;
-      if (img.dataset.fallbackApplied) return;
-      img.dataset.fallbackApplied = "1";
-      img.src = "/images/chicken-leg-don.jpg";
-    }}
-  />
+                              src={item.imageUrl || "/logo.png"}
+                              alt={item.name}
+                              className={`h-16 w-16 shrink-0 rounded-lg ${
+                                item.imageUrl ? "object-cover" : "bg-paper-deep object-contain p-1"
+                              }`}
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (img.dataset.fallbackApplied) return;
+                                img.dataset.fallbackApplied = "1";
+                                img.src = "/logo.png";
+                                img.className = "h-16 w-16 shrink-0 rounded-lg bg-paper-deep object-contain p-1";
+                              }}
+                            />
 )}
                             <div className="min-w-0">
                               <p className="text-sm font-medium text-ink">{item.name}</p>
