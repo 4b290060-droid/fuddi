@@ -4,13 +4,13 @@ import { normalizeDeliveryFee } from "@/lib/pricing";
 import { MenuPage } from "@/components/menu-page";
 
 const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
-  丼飯: "/images/donburi.jpg",
-  咖哩飯: "/images/curry.jpg",
-  蛋包飯: "/images/omurice.jpg",
-  咖哩蛋包飯: "/images/curry-omurice.jpg",
-  單點肉品: "/images/sides.jpg",
-  點心炸物: "/images/sides.jpg",
-  "單點肉品 / 點心炸物": "/images/sides.jpg",
+  丼飯: "/images/chicken-leg-don.jpg",
+  咖哩飯: "/images/chicken-leg-curry.jpg",
+  蛋包飯: "/images/pork-loin-omurice.jpg",
+  咖哩蛋包飯: "/images/karaage-curry.jpg",
+  單點肉品: "/images/beef.jpg",
+  點心炸物: "/images/pork-katsu-bento.jpg",
+  "單點肉品 / 點心炸物": "/images/chicken-cutlet-bento.jpg",
 };
 
 async function MenuContent() {
