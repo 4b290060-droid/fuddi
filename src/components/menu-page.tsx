@@ -98,6 +98,20 @@ function getInitialQueryLineUserId(): string | null {
   const id = new URLSearchParams(window.location.search).get("lineUserId")?.trim();
   return id || null;
 }
+function normalizeMenuImageUrl(imageUrl: string | null): string {
+  const trimmed = imageUrl?.trim() || "";
+  if (!trimmed) return "";
+  if (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("data:")
+  ) {
+    return trimmed;
+  }
+  return `/api/img/${encodeURIComponent(trimmed)}`;
+}
+
 function MenuItemImage({
   imageUrl,
   name,
@@ -105,30 +119,24 @@ function MenuItemImage({
   imageUrl: string | null;
   name: string;
 }) {
-  const rawUrl = (imageUrl ?? "").trim();
-  const normalizedUrl =
-    !rawUrl
-      ? "/logo.png?v=3"
-      : rawUrl.startsWith("http://") ||
-          rawUrl.startsWith("https://") ||
-          rawUrl.startsWith("/") ||
-          rawUrl.startsWith("data:")
-        ? rawUrl
-        : `/api/img/${encodeURIComponent(rawUrl)}`;
+  const cleanUrl = normalizeMenuImageUrl(imageUrl);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
-  const [failed, setFailed] = useState(false);
-  const showLogo = failed || normalizedUrl === "/logo.png?v=3";
+  const failed = Boolean(cleanUrl) && failedUrl === cleanUrl;
+  const showLogo = !cleanUrl || failed;
 
   return (
     <img
-      src={showLogo ? "/logo.png?v=3" : normalizedUrl}
+      src={showLogo ? "/logo.png?v=3" : cleanUrl}
       alt={name}
-      loading="lazy"
-      decoding="async"
-      className="h-full w-full object-cover"
+      className={
+        showLogo
+          ? "h-16 w-16 shrink-0 rounded-lg bg-paper-deep object-contain p-1"
+          : "h-16 w-16 shrink-0 rounded-lg object-cover"
+      }
       onError={() => {
-        if (!showLogo) {
-          setFailed(true);
+        if (cleanUrl && failedUrl !== cleanUrl) {
+          setFailedUrl(cleanUrl);
         }
       }}
     />
