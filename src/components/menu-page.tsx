@@ -105,20 +105,27 @@ function MenuItemImage({
   imageUrl: string | null;
   name: string;
 }) {
-  const cleanUrl = imageUrl?.trim() || "";
-  const [failed, setFailed] = useState(false);
+  const rawUrl = (imageUrl ?? "").trim();
+  const normalizedUrl =
+    !rawUrl
+      ? "/logo.png?v=3"
+      : rawUrl.startsWith("http://") ||
+          rawUrl.startsWith("https://") ||
+          rawUrl.startsWith("/") ||
+          rawUrl.startsWith("data:")
+        ? rawUrl
+        : `/api/img/${encodeURIComponent(rawUrl)}`;
 
-  const showLogo = !cleanUrl || failed;
+  const [failed, setFailed] = useState(false);
+  const showLogo = failed || normalizedUrl === "/logo.png?v=3";
 
   return (
     <img
-      src={showLogo ? "/logo.png?v=3" : cleanUrl}
+      src={showLogo ? "/logo.png?v=3" : normalizedUrl}
       alt={name}
-      className={
-        showLogo
-          ? "h-16 w-16 shrink-0 rounded-lg bg-paper-deep object-contain p-1"
-          : "h-16 w-16 shrink-0 rounded-lg object-cover"
-      }
+      loading="lazy"
+      decoding="async"
+      className="h-full w-full object-cover"
       onError={() => {
         if (!showLogo) {
           setFailed(true);
