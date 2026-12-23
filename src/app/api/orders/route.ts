@@ -94,7 +94,8 @@ if (!/^[\u4e00-\u9fff\u3400-\u4dbf·]{2,5}$/.test(customerName)) {
   const deliveryAddress = body.deliveryAddress?.trim() ?? "";
   const pickupTime = body.pickupTime?.trim() ?? "";
   const rawNote = body.note?.trim() ?? "";
-  const lineUserId = body.lineUserId?.trim() || null;
+  const rawLineUserId = typeof body.lineUserId === "string" ? body.lineUserId.trim() : "";
+  const lineUserId = /^U[0-9a-f]{32}$/i.test(rawLineUserId) ? rawLineUserId : null;
 
   if (type === "DELIVERY" && !deliveryAddress) {
     return badRequest("外送訂單請填寫送達地址。");
@@ -414,6 +415,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "???????" }, { status: 500 });
   }
 }
+
 
 
 
