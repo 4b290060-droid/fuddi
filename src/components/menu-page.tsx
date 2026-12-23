@@ -48,9 +48,16 @@ export interface StoreConfigDTO {
   statusNote?: string | null;
 }
 
+interface ClosedDateProp {
+  date: string;
+  reason: string | null;
+  period?: "FULL" | "AM" | "PM";
+}
+
 interface MenuPageProps {
   store: StoreConfigDTO;
   categories: CategoryDTO[];
+  closedDates?: ClosedDateProp[];
 }
 
 interface CreatedOrderResponse {
@@ -120,7 +127,7 @@ function MenuItemImage({
     />
   );
 }
-export function MenuPage({ store, categories }: MenuPageProps) {
+export function MenuPage({ store, categories, closedDates = [] }: MenuPageProps) {
   const orderType = useCartStore((s) => s.orderType);
   const items = useCartStore((s) => s.items);
   const setOrderType = useCartStore((s) => s.setOrderType);
@@ -168,13 +175,40 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       day: "2-digit",
     }).format(new Date()),
   );
-  const pickupSlots = useMemo(() => {
-  const anchorDate = new Date(slotAnchorMs);
-  return getPickupSlotsForDate(pickupDate, anchorDate, 15);
-}, [slotAnchorMs, pickupDate]);
+    const closedDateMap = useMemo(() => {
+    const map = new Map<string, { date: string; reason: string | null; period: "FULL" | "AM" | "PM" }>();
+    for (const c of closedDates) {
+      const period = c.period === "AM" || c.period === "PM" ? c.period : "FULL";
+      map.set(c.date, {
+        date: c.date,
+        reason: c.reason ?? null,
+        period,
+      });
+    }
+    return map;
+  }, [closedDates]);
 
-const isSelectedDateClosed = useMemo(() => isClosedDate(pickupDate), [pickupDate]);
-  const [note, setNote] = useState("");
+  const selectedClosed = closedDateMap.get(pickupDate);
+
+  const pickupSlots = useMemo(() => {
+    if (selectedClosed?.period === "FULL") return [];
+    const anchorDate = new Date(slotAnchorMs);
+    const rawSlots = getPickupSlotsForDate(pickupDate, anchorDate, 15);
+    if (!selectedClosed) return rawSlots;
+    return rawSlots.filter((slot) => {
+      const hour = Number(slot.split(":")[0] ?? 0);
+      if (selectedClosed.period === "AM") return hour >= 15; // 休早：只留 16:30–19:00
+      if (selectedClosed.period === "PM") return hour < 15;  // 休晚：只留 10:00–14:00
+      return true;
+    });
+  }, [slotAnchorMs, pickupDate, selectedClosed]);
+
+  const isSelectedDateClosed = useMemo(
+    () => isClosedDate(pickupDate) || selectedClosed?.period === "FULL",
+    [pickupDate, selectedClosed],
+  );
+
+const [note, setNote] = useState("");
   const [website, setWebsite] = useState(""); // honeypot
   const [lineUserId, setLineUserId] = useState<string | null>(() =>
     getInitialQueryLineUserId(),

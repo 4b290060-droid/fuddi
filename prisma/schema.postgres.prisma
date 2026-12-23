@@ -38,6 +38,7 @@ model StoreClosedDate {
   id        Int      @id @default(autoincrement())
   date      String   @unique
   reason    String?
+  period    String   @default("FULL") // "FULL" | "AM" | "PM"
   createdAt DateTime @default(now())
 }
 

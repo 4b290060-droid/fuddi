@@ -15,7 +15,7 @@ const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
 };
 
 async function MenuContent() {
-  const [store, categories, menuItems] = await Promise.all([
+  const [store, categories, menuItems, closedDateRows] = await Promise.all([
     prisma.storeConfig.findUnique({ where: { id: 1 } }),
     prisma.category.findMany({
       orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
@@ -32,6 +32,7 @@ async function MenuContent() {
         categoryId: true,
       },
     }),
+    prisma.storeClosedDate.findMany({ orderBy: { date: "asc" } }),
   ]);
 
   const itemsByCategory = new Map<number, typeof menuItems>();
@@ -78,7 +79,14 @@ async function MenuContent() {
     };
   });
 
-  return <MenuPage store={storeDTO} categories={categoryDTOs} />;
+  const closedDates: Array<{ date: string; reason: string | null; period: "FULL" | "AM" | "PM" }> = (
+    closedDateRows as Array<{ date: string; reason: string | null; period?: string | null }>
+  ).map((r) => ({
+    date: r.date,
+    reason: r.reason ?? null,
+    period: r.period === "AM" || r.period === "PM" ? r.period : "FULL",
+  }));
+  return <MenuPage store={storeDTO} categories={categoryDTOs} closedDates={closedDates} />;
 }
 
 export default function HomePage() {
