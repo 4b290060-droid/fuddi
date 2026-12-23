@@ -301,6 +301,26 @@ function getLastOrderIdSnapshot(): string | null {
 
   const orderingMode = store.orderingMode ?? "OPEN";
   const isOrderingClosed = orderingMode !== "OPEN";
+  const isSelectedPeriodClosed = useMemo(() => {
+    if (!selectedClosed) return false;
+    if (selectedClosed.period === "FULL") return true;
+    if (orderType === "DELIVERY") return false;
+    if (!pickupTime || pickupTime === "盡快") {
+      return pickupSlots.length === 0;
+    }
+    const hour = Number(pickupTime.split(":")[0] ?? NaN);
+    if (Number.isNaN(hour)) return false;
+    if (selectedClosed.period === "AM") return hour < 15;
+    if (selectedClosed.period === "PM") return hour >= 15;
+    return false;
+  }, [selectedClosed, orderType, pickupTime, pickupSlots]);
+  const isSubmitBlocked =
+    isSubmitting ||
+    items.length === 0 ||
+    isDeliveryBelowMin ||
+    isOrderingClosed ||
+    isSelectedDateClosed ||
+    isSelectedPeriodClosed;
   const orderingStatusLabel =
     orderingMode === "PAUSED"
       ? "暫不接單"
@@ -340,6 +360,18 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
     e?.preventDefault();
     setError(null);
     setCopied(false);
+
+    if (isSelectedDateClosed || isSelectedPeriodClosed) {
+      const reasonText = selectedClosed?.reason ? `（${selectedClosed.reason}）` : "";
+      const periodText =
+        selectedClosed?.period === "AM"
+          ? "上午時段公休"
+          : selectedClosed?.period === "PM"
+            ? "晚上時段公休"
+            : "公休";
+      setError(`${pickupDate} 為${periodText}${reasonText}，無法下單。`);
+      return;
+    }
 
     if (isOrderingClosed) {
       setError(
@@ -717,7 +749,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
       </div>
       <div className="mt-4 flex justify-end gap-2">
         <button type="button" onClick={() => setIsConfirmOpen(false)} className="rounded-sm border border-line px-3 py-1.5 text-sm text-ink">{"返回修改"}</button>
-        <button type="button" disabled={isSubmitting} onClick={() => { setIsConfirmOpen(false); void handleSubmitConfirmed(); }} className="rounded-sm bg-seal px-4 py-1.5 text-sm font-medium text-white">{isSubmitting ? "送出中..." : "確認明細並送出"}</button>
+        <button type="button" disabled={isSubmitBlocked} onClick={() => { setIsConfirmOpen(false); void handleSubmitConfirmed(); }} className="rounded-sm bg-seal px-4 py-1.5 text-sm font-medium text-white">{isSubmitting ? "送出中..." : "確認明細並送出"}</button>
       </div>
     </div>
   </div>
@@ -959,15 +991,12 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                   type="submit"
                   variant="seal"
                   className="mt-4 w-full"
-                  disabled={
-                    isSubmitting ||
-                    items.length === 0 ||
-                    isDeliveryBelowMin ||
-                    isOrderingClosed
-                  }
+                  disabled={isSubmitBlocked}
                 >
                   {isOrderingClosed
                     ? `目前${orderingStatusLabel}`
+                    : isSelectedDateClosed || isSelectedPeriodClosed
+                      ? `${pickupDate} 公休中`
                     : isSubmitting
                       ? "送出中..."
                       : `送出訂單（${formatPrice(total)}）`}
