@@ -133,42 +133,59 @@ function formatDateTime(raw?: string) {
   });
 }
 
+let cachedOrderAudio: HTMLAudioElement | null = null;
+
+function playFallbackAlertTone(ctx: AudioContext) {
+  const now = ctx.currentTime;
+  const notes = [
+    { freq: 880, start: 0, dur: 0.16, peak: 0.24 },
+    { freq: 1174.66, start: 0.18, dur: 0.22, peak: 0.26 },
+    { freq: 880, start: 0.56, dur: 0.16, peak: 0.24 },
+    { freq: 1174.66, start: 0.74, dur: 0.34, peak: 0.28 },
+  ];
+
+  for (const n of notes) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(n.freq, now + n.start);
+    gain.gain.setValueAtTime(0.001, now + n.start);
+    gain.gain.exponentialRampToValueAtTime(n.peak, now + n.start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + n.start);
+    osc.stop(now + n.start + n.dur + 0.03);
+  }
+}
+
 function playDingDongChime() {
   if (typeof window === "undefined") return;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext;
-  if (!AudioCtx) return;
 
   try {
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
+    if (!cachedOrderAudio) {
+      cachedOrderAudio = new Audio("/sounds/new-order.mp3");
+      cachedOrderAudio.preload = "auto";
+    }
+    cachedOrderAudio.volume = 1;
+    cachedOrderAudio.currentTime = 0;
 
-    const tone = (freq: number, start: number, duration: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + duration + 0.02);
-    };
-
-    tone(880, now, 0.22);
-    tone(659.25, now + 0.24, 0.35);
-    setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 1000);
+    void cachedOrderAudio.play().catch(() => {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      playFallbackAlertTone(ctx);
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {});
+      }, 1800);
+    });
   } catch {
     // 忽略瀏覽器未解鎖音效的例外
   }
 }
-
 export function AdminDashboard({
   initialOrders = [],
   initialCategories = [],
