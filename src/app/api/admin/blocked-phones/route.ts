@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAdminAuth } from "@/lib/admin-api-guard";
 
@@ -10,6 +11,12 @@ function normalizePhone(raw: string): string {
 
 function badRequest(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
+}
+
+function getPrismaCode(err: unknown): string | undefined {
+  if (err instanceof Prisma.PrismaClientKnownRequestError) return err.code;
+  if (err instanceof Prisma.PrismaClientInitializationError) return err.errorCode ?? "INIT";
+  return undefined;
 }
 
 export async function GET(request: Request) {
@@ -31,13 +38,15 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ phones });
   } catch (err) {
-    console.error("[GET /api/admin/blocked-phones]", err);
+    const code = getPrismaCode(err);
+    console.error("[GET /api/admin/blocked-phones]", code, err);
     return NextResponse.json(
-      { error: "伺服器查詢黑名單失敗。" },
+      { error: "伺服器查詢黑名單失敗。", code },
       { status: 500 },
     );
   }
 }
+
 export async function POST(request: Request) {
   const unauthorized = await requireAdminAuth(request);
   if (unauthorized) return unauthorized;
@@ -66,34 +75,43 @@ export async function POST(request: Request) {
       ? Math.floor(body.activateThreshold)
       : 1;
 
-  const existing = await prisma.blockedPhone.findUnique({ where: { phone } });
+  try {
+    const existing = await prisma.blockedPhone.findUnique({ where: { phone } });
 
-  if (!existing) {
-    const shouldActivate = !incrementNoShow || 1 >= threshold;
-    const created = await prisma.blockedPhone.create({
+    if (!existing) {
+      const shouldActivate = !incrementNoShow || 1 >= threshold;
+      const created = await prisma.blockedPhone.create({
+        data: {
+          phone,
+          reason,
+          noShowCount: 1,
+          isActive: shouldActivate,
+        },
+      });
+      return NextResponse.json({ phone: created }, { status: 201 });
+    }
+
+    const nextCount = incrementNoShow ? existing.noShowCount + 1 : existing.noShowCount;
+    const nextActive = incrementNoShow ? existing.isActive || nextCount >= threshold : true;
+
+    const updated = await prisma.blockedPhone.update({
+      where: { phone },
       data: {
-        phone,
-        reason,
-        noShowCount: 1,
-        isActive: shouldActivate,
+        noShowCount: nextCount,
+        isActive: nextActive,
+        reason: reason ?? existing.reason,
       },
     });
-    return NextResponse.json({ phone: created }, { status: 201 });
+
+    return NextResponse.json({ phone: updated });
+  } catch (err) {
+    const code = getPrismaCode(err);
+    console.error("[POST /api/admin/blocked-phones]", code, err);
+    return NextResponse.json(
+      { error: "新增或更新黑名單失敗。", code },
+      { status: 500 },
+    );
   }
-
-  const nextCount = incrementNoShow ? existing.noShowCount + 1 : existing.noShowCount;
-  const nextActive = incrementNoShow ? existing.isActive || nextCount >= threshold : true;
-
-  const updated = await prisma.blockedPhone.update({
-    where: { phone },
-    data: {
-      noShowCount: nextCount,
-      isActive: nextActive,
-      reason: reason ?? existing.reason,
-    },
-  });
-
-  return NextResponse.json({ phone: updated });
 }
 
 export async function PATCH(request: Request) {
@@ -109,18 +127,18 @@ export async function PATCH(request: Request) {
   try {
     body = (await request.json()) as typeof body;
   } catch {
-    return badRequest("??? JSON ???");
+    return badRequest("無效的 JSON 格式。");
   }
 
   if (typeof body.isActive !== "boolean" && body.reason === undefined) {
-    return badRequest("??? isActive?????? reason?");
+    return badRequest("請提供 isActive 或 reason。");
   }
 
   const id = typeof body.id === "number" && Number.isInteger(body.id) ? body.id : null;
   const phone = body.phone ? normalizePhone(body.phone) : null;
 
   if (!id && !phone) {
-    return badRequest("??? id ? phone?");
+    return badRequest("請提供 id 或 phone。");
   }
 
   try {
@@ -129,7 +147,7 @@ export async function PATCH(request: Request) {
       : await prisma.blockedPhone.findUnique({ where: { phone: phone! } });
 
     if (!target) {
-      return badRequest("??????????", 404);
+      return badRequest("找不到該黑名單紀錄。", 404);
     }
 
     const updated = await prisma.blockedPhone.update({
@@ -142,7 +160,11 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ phone: updated });
   } catch (err) {
-    console.error("[PATCH /api/admin/blocked-phones]", err);
-    return NextResponse.json({ error: "????????" }, { status: 500 });
+    const code = getPrismaCode(err);
+    console.error("[PATCH /api/admin/blocked-phones]", code, err);
+    return NextResponse.json(
+      { error: "更新黑名單失敗。", code },
+      { status: 500 },
+    );
   }
 }
