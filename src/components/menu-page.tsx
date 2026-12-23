@@ -1,6 +1,5 @@
 ﻿"use client";
 import Link from "next/link";
-import { useState } from "react";
 
 
 const CHINESE_NAME_RE = /^[\u4e00-\u9fff\u3400-\u4dbf·]{2,20}$/;
@@ -566,7 +565,13 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                   : "border border-line bg-paper text-ink-muted hover:text-ink"
               }`}
             >
-   <MenuItemImage imageUrl={item.imageUrl} name={item.name} />
+              {cat.name}
+            </button>
+          ))}
+        </div>
+
+        <section className="space-y-8">
+          {filteredCategories.map((category) => (
               <div key={category.id}>
                 <div className="mb-3 flex items-baseline justify-between border-b border-line pb-2">
                   <h2 className="font-serif-title text-xl font-bold tracking-[0.06em]">
@@ -654,8 +659,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                   })}
                 </div>
               </div>
-            ))
-          )}
+            ))}
         </section>
       
       <section id="order-tracker" className="mt-8 space-y-3 rounded-sm border border-line bg-paper p-4">
@@ -970,6 +974,9 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
     </div>
   );
 }
+
+
+
 
 
 
