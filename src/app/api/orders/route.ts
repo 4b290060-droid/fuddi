@@ -1,4 +1,14 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
+import {
+  formatWindowsLabel,
+  getPickupSlotsForDate,
+  getTaipeiNowParts,
+  getTaipeiTodayDateStr,
+  getWindowsForDate,
+  isClosedDate,
+  isValidDateStr,
+  parsePickupScheduleInput,
+} from "@/lib/business-hours";
 import { prisma } from "@/lib/prisma";
 import { calculateOrderTotals, normalizeDeliveryFee } from "@/lib/pricing";
 import {
@@ -92,7 +102,47 @@ if (!/^[\u4e00-\u9fff\u3400-\u4dbf·]{2,5}$/.test(customerName)) {
   if (type === "PICKUP" && !pickupTime) {
     return badRequest("自取訂單請填寫預計取餐時間。");
   }
+  if (type === "PICKUP") {
+    const now = new Date();
+    const taipeiNow = getTaipeiNowParts(now);
+    const todayStr = getTaipeiTodayDateStr(now);
+    const parsed = parsePickupScheduleInput(pickupTime);
+    const datePart = parsed.dateStr ?? todayStr;
+    const timePart = parsed.timeStr ?? pickupTime;
 
+    if (!isValidDateStr(datePart)) {
+      return badRequest("取餐日期格式不正確。");
+    }
+    if (isClosedDate(datePart)) {
+      return badRequest("所選日期為公休日或休假日，無法下單。");
+    }
+
+    const windows = getWindowsForDate(datePart);
+    if (windows.length === 0) {
+      return badRequest("所選日期為休息日，無法下單。");
+    }
+
+    if (timePart === "盡快") {
+      if (datePart !== todayStr) {
+        return badRequest("預訂未來日期請選擇具體取餐時段。");
+      }
+      const inWindow = windows.some((w) => {
+        const [oh, om] = w.open.split(":").map(Number);
+        const [ch, cm] = w.close.split(":").map(Number);
+        return taipeiNow.minutes >= oh * 60 + om && taipeiNow.minutes < ch * 60 + cm;
+      });
+      if (!inWindow) {
+        return badRequest(`目前為休息時段（${formatWindowsLabel(windows)}），無法選擇盡快取餐。`);
+      }
+    } else {
+      const allowedSlots = getPickupSlotsForDate(datePart, now, 15);
+      if (!allowedSlots.includes(timePart)) {
+        return badRequest(
+          `所選取餐時段不可下單（需符合營業時間 ${formatWindowsLabel(windows)} 與今日 15 分鐘緩衝）。`,
+        );
+      }
+    }
+  }
   const rawItems = Array.isArray(body.items) ? body.items : [];
   if (rawItems.length === 0) {
     return badRequest("購物車不能為空。");
@@ -364,3 +414,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "???????" }, { status: 500 });
   }
 }
+
+
+
+

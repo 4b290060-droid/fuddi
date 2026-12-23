@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import Link from "next/link";
 
 
@@ -12,7 +12,11 @@ import {
   getCartSubtotal,
   useCartStore,
 } from "@/store/cart-store";
-import { getBusinessHoursStatus } from "@/lib/business-hours";
+import {
+  getBusinessHoursStatus,
+  getPickupSlotsForDate,
+  isClosedDate,
+} from "@/lib/business-hours";
 import { formatPrice, normalizeDeliveryFee } from "@/lib/pricing";
 
 const BEIGANG_MIN_DELIVERY = 300;
@@ -106,12 +110,17 @@ export function MenuPage({ store, categories }: MenuPageProps) {
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [pickupTime, setPickupTime] = useState("盡快");
   const [slotAnchorMs, setSlotAnchorMs] = useState<number>(0);
-    useEffect(() => {
-      const t = setTimeout(() => setSlotAnchorMs(Date.now()), 0);
-      return () => clearTimeout(t);
-    }, [isCartOpen]);
+  useEffect(() => {
+    if (!isCartOpen) return;
+    const t = window.setTimeout(() => setSlotAnchorMs(Date.now()), 0);
+    const timer = window.setInterval(() => setSlotAnchorMs(Date.now()), 60_000);
+    return () => {
+      window.clearTimeout(t);
+      window.clearInterval(timer);
+    };
+  }, [isCartOpen]);
   const pickupDateOptions = useMemo(() => {
-    const baseMs = slotAnchorMs || Date.now();
+    const baseMs = slotAnchorMs;
     return Array.from({ length: 7 }, (_, offset) => {
       const d = new Date(baseMs + offset * 24 * 60 * 60 * 1000);
       const yyyy = d.getFullYear();
@@ -122,27 +131,20 @@ export function MenuPage({ store, categories }: MenuPageProps) {
       return { value, label, isToday: offset === 0 };
     });
   }, [slotAnchorMs]);
-  const [pickupDate, setPickupDate] = useState<string>(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  });
-    const pickupSlots = useMemo(() => {
-      const anchor = slotAnchorMs || Date.now();
-      const selectedDay = pickupDateOptions.find((item) => item.value === pickupDate) ?? pickupDateOptions[0];
-      const closeMins = 20 * 60 + 30;
-      const openMins = 10 * 60;
-      let startMins = openMins;
-      if (selectedDay?.isToday) {
-        const base = new Date(anchor + 15 * 60 * 1000);
-        startMins = Math.ceil((base.getHours() * 60 + base.getMinutes()) / 15) * 15;
-      }
-      const out: string[] = [];
-      for (let m = startMins; m <= closeMins; m += 15) {
-        if (m < 0) continue;
-        out.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
-      }
-      return out;
-    }, [slotAnchorMs, pickupDate, pickupDateOptions]);
+  const [pickupDate, setPickupDate] = useState<string>(() =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Taipei",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date()),
+  );
+  const pickupSlots = useMemo(() => {
+  const anchorDate = new Date(slotAnchorMs);
+  return getPickupSlotsForDate(pickupDate, anchorDate, 15);
+}, [slotAnchorMs, pickupDate]);
+
+const isSelectedDateClosed = useMemo(() => isClosedDate(pickupDate), [pickupDate]);
   const [note, setNote] = useState("");
   const [website, setWebsite] = useState(""); // honeypot
   const [lineUserId, setLineUserId] = useState<string | null>(() =>
@@ -949,3 +951,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
     </div>
   );
 }
+
+
+
+
