@@ -1,0 +1,34 @@
+warning: in the working copy of 'src/lib/admin-auth.ts', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/src/lib/admin-auth.ts b/src/lib/admin-auth.ts[m
+[1mindex c0556a0..2c4bdd1 100644[m
+[1m--- a/src/lib/admin-auth.ts[m
+[1m+++ b/src/lib/admin-auth.ts[m
+[36m@@ -1,4 +1,4 @@[m
+[31m-import { createHmac, timingSafeEqual } from "node:crypto";[m
+[32m+[m[32m﻿import { createHmac, timingSafeEqual } from "node:crypto";[m
+ import { cookies } from "next/headers";[m
+ [m
+ export const ADMIN_SESSION_COOKIE = "foodie_admin_session";[m
+[36m@@ -20,8 +20,14 @@[m [mfunction sign(value: string, secret: string): string {[m
+   return createHmac("sha256", secret).update(value).digest("hex");[m
+ }[m
+ [m
+[32m+[m[32mfunction getSessionSecret(): string {[m
+[32m+[m[32m  const configured = process.env.ADMIN_SESSION_SECRET?.trim();[m
+[32m+[m[32m  if (configured) return configured;[m
+[32m+[m[32m  return getAdminPasscode();[m
+[32m+[m[32m}[m
+[32m+[m
+ export function createAdminSessionToken(): string {[m
+[31m-  return sign(SESSION_PAYLOAD, getAdminPasscode());[m
+[32m+[m[32m  return sign(SESSION_PAYLOAD, getSessionSecret());[m
+ }[m
+ [m
+ export function verifyAdminSessionToken(token: string | undefined | null): boolean {[m
+[36m@@ -63,4 +69,4 @@[m [mexport function getAdminSessionCookieOptions() {[m
+     path: "/",[m
+     maxAge: 60 * 60 * 12, // 12 hours[m
+   };[m
+[31m-}[m
+\ No newline at end of file[m
+[32m+[m[32m}[m
