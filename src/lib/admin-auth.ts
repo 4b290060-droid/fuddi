@@ -20,8 +20,14 @@ function sign(value: string, secret: string): string {
   return createHmac("sha256", secret).update(value).digest("hex");
 }
 
+function getSessionSecret(): string {
+  const configured = process.env.ADMIN_SESSION_SECRET?.trim();
+  if (configured) return configured;
+  return getAdminPasscode();
+}
+
 export function createAdminSessionToken(): string {
-  return sign(SESSION_PAYLOAD, getAdminPasscode());
+  return sign(SESSION_PAYLOAD, getSessionSecret());
 }
 
 export function verifyAdminSessionToken(token: string | undefined | null): boolean {
