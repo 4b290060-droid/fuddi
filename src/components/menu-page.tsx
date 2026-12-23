@@ -105,7 +105,7 @@ function MenuItemImage({
 
   return (
     <img
-      src={showLogo ? "/logo.png?v=2" : cleanUrl}
+      src={showLogo ? "/logo.png?v=3" : cleanUrl}
       alt={name}
       className={
         showLogo
