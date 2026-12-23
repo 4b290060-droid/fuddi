@@ -249,7 +249,7 @@ export function AdminDashboard({
     });
 
     if (hasTrulyNew && soundEnabledRef.current) {
-      playDingDongChime();
+      void playDingDongChime();
     }
   }, []);
 
@@ -333,7 +333,7 @@ export function AdminDashboard({
     }, 0);
     const poll = setInterval(() => {
       if (active) void loadAll();
-    }, 15000);
+    }, 4000);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -710,7 +710,7 @@ export function AdminDashboard({
               onClick={() => {
                 const next = !soundEnabled;
                 setSoundEnabled(next);
-                if (next) playDingDongChime();
+                if (next) void playDingDongChime();
               }}
             >
               {soundEnabled ? "音效：開啟" : "音效：靜音"}
