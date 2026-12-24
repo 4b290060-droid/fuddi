@@ -332,30 +332,33 @@ export function AdminDashboard({
       return o.status === "PENDING" && !acknowledgedOrderIdsRef.current.has(id);
     });
 
-    for (const o of list) {
-      seenOrderIdsRef.current.add(String(o.id));
+    if (pendingUnacked.length === 0) {
+      stopOrderAlertLoop();
+      return;
     }
 
-    if (pendingUnacked.length === 0) { stopOrderAlertLoop(); return; }
+    const currentAlertIds = new Set(newOrderAlert.map((item) => String(item.id)));
+    const trulyNewItems = pendingUnacked.filter(
+      (item) => !currentAlertIds.has(String(item.id))
+    );
 
-    let hasTrulyNew = false;
     setNewOrderAlert((prev) => {
       const existingIds = new Set(prev.map((item) => String(item.id)));
       const merged = [...prev];
       for (const item of pendingUnacked) {
         if (!existingIds.has(String(item.id))) {
           merged.push(item);
-          hasTrulyNew = true;
         }
       }
       return merged;
     });
 
-    if (hasTrulyNew && soundEnabledRef.current) {
-      startTwoStageOrderAlert(() => latestOrdersRef.current.some((o) => o.status === "PENDING" && !acknowledgedOrderIdsRef.current.has(String(o.id))));
+    if (trulyNewItems.length > 0 && soundEnabledRef.current) {
+      startTwoStageOrderAlert(() =>
+        latestOrdersRef.current.some((o) => o.status === "PENDING")
+      );
     }
-  }, []);
-
+  }, [newOrderAlert]);
   const loadAll = useCallback(async () => {
     setError(null);
     try {
@@ -375,6 +378,7 @@ export function AdminDashboard({
       if (ordersRes.ok) {
         const d = (await ordersRes.json()) as { orders?: AdminOrder[] } | AdminOrder[];
         const list = Array.isArray(d) ? d : Array.isArray(d.orders) ? d.orders : [];
+        latestOrdersRef.current = list;
         setOrders(list);
         syncNewOrderAlert(list);
       }
