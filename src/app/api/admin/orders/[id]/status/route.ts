@@ -28,9 +28,8 @@ const ALLOWED_TRANSITIONS: Record<string, Record<string, OrderStatus[]>> = {
 // 只在關鍵節點推播給顧客，避免 PENDING / PREPARING 消耗免費額度
 // 若想更省，可只保留 READY / COMPLETED / CANCELLED（或只留 COMPLETED / CANCELLED）
 const NOTIFY_CUSTOMER_STATUSES = new Set<OrderStatus>([
+  "PREPARING",
   "READY",
-  "OUT_FOR_DELIVERY",
-  "COMPLETED",
   "CANCELLED",
 ]);
 
