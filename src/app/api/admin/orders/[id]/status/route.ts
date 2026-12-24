@@ -27,7 +27,13 @@ const ALLOWED_TRANSITIONS: Record<string, Record<string, OrderStatus[]>> = {
 
 // 只在關鍵節點推播給顧客，避免 PENDING / PREPARING 消耗免費額度
 // 若想更省，可只保留 READY / COMPLETED / CANCELLED（或只留 COMPLETED / CANCELLED）
-const NOTIFY_CUSTOMER_STATUSES = new Set<OrderStatus>([
+const NOTIFY_DELIVERY_STATUSES = new Set<OrderStatus>([
+  "PREPARING",
+  "OUT_FOR_DELIVERY",
+  "CANCELLED",
+]);
+
+const NOTIFY_PICKUP_STATUSES = new Set<OrderStatus>([
   "PREPARING",
   "READY",
   "CANCELLED",
@@ -120,7 +126,7 @@ export async function PATCH(
       reason: "非通知節點（已節省額度）",
     };
 
-   if (updated.lineUserId && NOTIFY_CUSTOMER_STATUSES.has(updated.status)) {
+   if (updated.lineUserId && ((updated.type === "DELIVERY" ? NOTIFY_DELIVERY_STATUSES : NOTIFY_PICKUP_STATUSES).has(updated.status))) {
       try {
         await notifyOrderViaLine({
           customerLineUserId: updated.lineUserId,
