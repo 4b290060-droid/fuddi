@@ -204,7 +204,7 @@ function playDingDongChime() {
   if (typeof window === "undefined") return;
   try {
     if (!cachedMusic1) {
-      cachedMusic1 = new Audio("/sounds/music-1.mp3?v=20261224");
+      cachedMusic1 = new Audio("/sounds/music-1.mp3?v=20261224184258");
       cachedMusic1.preload = "auto";
     }
     cachedMusic1.loop = true;
@@ -224,11 +224,11 @@ function startTwoStageOrderAlert(hasUnconfirmed: () => boolean) {
 
   try {
     if (!cachedMusic1) {
-      cachedMusic1 = new Audio("/sounds/music-1.mp3?v=20261224");
+      cachedMusic1 = new Audio("/sounds/music-1.mp3?v=20261224184258");
       cachedMusic1.preload = "auto";
     }
     if (!cachedMusic2) {
-      cachedMusic2 = new Audio("/sounds/music-2.mp3?v=20261224");
+      cachedMusic2 = new Audio("/sounds/music-2.mp3?v=20261224184258");
       cachedMusic2.preload = "auto";
     }
 
