@@ -204,7 +204,7 @@ function playDingDongChime() {
   if (typeof window === "undefined") return;
   try {
     if (!cachedMusic1) {
-      cachedMusic1 = new Audio("/sounds/music-1.mp3?v=20261224184700");
+      cachedMusic1 = new Audio("/sounds/music-2.mp3?v=20261224184928");
       cachedMusic1.preload = "auto";
     }
     cachedMusic1.loop = true;
@@ -218,17 +218,17 @@ function playDingDongChime() {
 
 function startTwoStageOrderAlert(hasUnconfirmed: () => boolean) {
   if (typeof window === "undefined") return;
-  if (isEscalationActive) return;
 
+  stopOrderAlertLoop();
   isEscalationActive = true;
 
   try {
     if (!cachedMusic1) {
-      cachedMusic1 = new Audio("/sounds/music-1.mp3?v=20261224184700");
+      cachedMusic1 = new Audio("/sounds/music-2.mp3?v=20261224184928");
       cachedMusic1.preload = "auto";
     }
     if (!cachedMusic2) {
-      cachedMusic2 = new Audio("/sounds/music-2.mp3?v=20261224184700");
+      cachedMusic2 = new Audio("/sounds/music-1.mp3?v=20261224184928");
       cachedMusic2.preload = "auto";
     }
 
@@ -236,11 +236,6 @@ function startTwoStageOrderAlert(hasUnconfirmed: () => boolean) {
     cachedMusic1.volume = 1;
     cachedMusic1.currentTime = 0;
     void cachedMusic1.play().catch(() => playSynthFallback());
-
-    if (escalationTimer !== null) {
-      window.clearTimeout(escalationTimer);
-      escalationTimer = null;
-    }
 
     escalationTimer = window.setTimeout(() => {
       escalationTimer = null;
