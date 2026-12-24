@@ -189,6 +189,7 @@ function stopOrderAlertLoop() {
   if (cachedMusic1) {
     cachedMusic1.pause();
     cachedMusic1.currentTime = 0;
+    cachedMusic1.loop = false;
   }
   if (cachedMusic2) {
     cachedMusic2.pause();
@@ -204,7 +205,7 @@ function playDingDongChime() {
       cachedMusic1 = new Audio("/sounds/music-1.mp3");
       cachedMusic1.preload = "auto";
     }
-    cachedMusic1.loop = false;
+    cachedMusic1.loop = true;
     cachedMusic1.volume = 1;
     cachedMusic1.currentTime = 0;
     void cachedMusic1.play().catch(() => playSynthFallback());
@@ -229,7 +230,7 @@ function startTwoStageOrderAlert(hasUnconfirmed: () => boolean) {
       cachedMusic2.preload = "auto";
     }
 
-    cachedMusic1.loop = false;
+    cachedMusic1.loop = true;
     cachedMusic1.volume = 1;
     cachedMusic1.currentTime = 0;
     void cachedMusic1.play().catch(() => playSynthFallback());
@@ -266,6 +267,8 @@ export function AdminDashboard({
 
   const [activeTab, setActiveTab] = useState<AdminTab>("orders");
   const [orders, setOrders] = useState<AdminOrder[]>(initialOrders);
+  const latestOrdersRef = useRef<AdminOrder[]>(orders);
+  latestOrdersRef.current = orders;
   const [expandedOrderId, setExpandedOrderId] = useState<number | null>(null);
   const [categories, setCategories] = useState<CategoryRow[]>(initialCategories);
   const [priceDrafts, setPriceDrafts] = useState<Record<number, string>>(() => {
@@ -336,7 +339,7 @@ export function AdminDashboard({
     });
 
     if (hasTrulyNew && soundEnabledRef.current) {
-      startTwoStageOrderAlert(() => orders.some((o) => o.status === "PENDING" && !acknowledgedOrderIdsRef.current.has(String(o.id))));
+      startTwoStageOrderAlert(() => latestOrdersRef.current.some((o) => o.status === "PENDING" && !acknowledgedOrderIdsRef.current.has(String(o.id))));
     }
   }, []);
 
