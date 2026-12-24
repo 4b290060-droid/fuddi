@@ -133,7 +133,10 @@ function formatDateTime(raw?: string) {
   });
 }
 
-let cachedOrderAudio: HTMLAudioElement | null = null;
+let cachedMusic1: HTMLAudioElement | null = null;
+let cachedMusic2: HTMLAudioElement | null = null;
+let escalationTimer: number | null = null;
+let isEscalationActive = false;
 
 function playFallbackAlertTone(ctx: AudioContext) {
   const now = ctx.currentTime;
@@ -159,31 +162,98 @@ function playFallbackAlertTone(ctx: AudioContext) {
   }
 }
 
+function playSynthFallback() {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    playFallbackAlertTone(ctx);
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 1800);
+  } catch {
+    // 忽略未解鎖音訊例外
+  }
+}
+
+function stopOrderAlertLoop() {
+  isEscalationActive = false;
+  if (escalationTimer !== null) {
+    window.clearTimeout(escalationTimer);
+    escalationTimer = null;
+  }
+  if (cachedMusic1) {
+    cachedMusic1.pause();
+    cachedMusic1.currentTime = 0;
+  }
+  if (cachedMusic2) {
+    cachedMusic2.pause();
+    cachedMusic2.currentTime = 0;
+    cachedMusic2.loop = false;
+  }
+}
+
 function playDingDongChime() {
   if (typeof window === "undefined") return;
+  try {
+    if (!cachedMusic1) {
+      cachedMusic1 = new Audio("/sounds/music-1.mp3");
+      cachedMusic1.preload = "auto";
+    }
+    cachedMusic1.loop = false;
+    cachedMusic1.volume = 1;
+    cachedMusic1.currentTime = 0;
+    void cachedMusic1.play().catch(() => playSynthFallback());
+  } catch {
+    playSynthFallback();
+  }
+}
+
+function startTwoStageOrderAlert(hasUnconfirmed: () => boolean) {
+  if (typeof window === "undefined") return;
+  if (isEscalationActive) return;
+
+  isEscalationActive = true;
 
   try {
-    if (!cachedOrderAudio) {
-      cachedOrderAudio = new Audio("/sounds/new-order.mp3");
-      cachedOrderAudio.preload = "auto";
+    if (!cachedMusic1) {
+      cachedMusic1 = new Audio("/sounds/music-1.mp3");
+      cachedMusic1.preload = "auto";
     }
-    cachedOrderAudio.volume = 1;
-    cachedOrderAudio.currentTime = 0;
+    if (!cachedMusic2) {
+      cachedMusic2 = new Audio("/sounds/music-2.mp3");
+      cachedMusic2.preload = "auto";
+    }
 
-    void cachedOrderAudio.play().catch(() => {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      playFallbackAlertTone(ctx);
-      window.setTimeout(() => {
-        void ctx.close().catch(() => {});
-      }, 1800);
-    });
+    cachedMusic1.loop = false;
+    cachedMusic1.volume = 1;
+    cachedMusic1.currentTime = 0;
+    void cachedMusic1.play().catch(() => playSynthFallback());
+
+    escalationTimer = window.setTimeout(() => {
+      if (cachedMusic1) {
+        cachedMusic1.pause();
+        cachedMusic1.currentTime = 0;
+      }
+
+      if (!isEscalationActive || !hasUnconfirmed()) {
+        stopOrderAlertLoop();
+        return;
+      }
+
+      if (cachedMusic2) {
+        cachedMusic2.loop = true;
+        cachedMusic2.volume = 1;
+        cachedMusic2.currentTime = 0;
+        void cachedMusic2.play().catch(() => playSynthFallback());
+      }
+    }, 5000);
   } catch {
-    // 忽略瀏覽器未解鎖音效的例外
+    playSynthFallback();
   }
 }
 export function AdminDashboard({
@@ -250,7 +320,7 @@ export function AdminDashboard({
       seenOrderIdsRef.current.add(String(o.id));
     }
 
-    if (pendingUnacked.length === 0) return;
+    if (pendingUnacked.length === 0) { stopOrderAlertLoop(); return; }
 
     let hasTrulyNew = false;
     setNewOrderAlert((prev) => {
@@ -266,7 +336,7 @@ export function AdminDashboard({
     });
 
     if (hasTrulyNew && soundEnabledRef.current) {
-      void playDingDongChime();
+      startTwoStageOrderAlert(() => orders.some((o) => o.status === "PENDING" && !acknowledgedOrderIdsRef.current.has(String(o.id))));
     }
   }, []);
 
@@ -444,6 +514,7 @@ export function AdminDashboard({
       }
       if (status !== "PENDING") {
         acknowledgedOrderIdsRef.current.add(String(id));
+        stopOrderAlertLoop();
         setNewOrderAlert((prev) => prev.filter((item) => item.id !== id));
       }
       await loadAll();
@@ -732,7 +803,7 @@ export function AdminDashboard({
               onClick={() => {
                 const next = !soundEnabled;
                 setSoundEnabled(next);
-                if (next) void playDingDongChime();
+                if (next) playDingDongChime();
               }}
             >
               {soundEnabled ? "音效：開啟" : "音效：靜音"}
