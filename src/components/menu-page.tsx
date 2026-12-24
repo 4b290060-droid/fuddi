@@ -315,7 +315,21 @@ function getLastOrderIdSnapshot(): string | null {
   const total = subtotal + deliveryFee;
 
   const orderingMode = store.orderingMode ?? "OPEN";
-  const isOrderingClosed = orderingMode !== "OPEN";
+  const todayStr = useMemo(() => {
+    const base = new Date(slotAnchorMs || Date.now());
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Taipei",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(base);
+  }, [slotAnchorMs]);
+  const isFutureReservation =
+    Boolean(pickupDate) &&
+    pickupDate > todayStr &&
+    Boolean(pickupTime) &&
+    pickupTime !== "盡快";
+  const isOrderingClosed = orderingMode !== "OPEN" && !isFutureReservation;
   const isSelectedPeriodClosed = useMemo(() => {
     if (!selectedClosed) return false;
     if (selectedClosed.period === "FULL") return true;
