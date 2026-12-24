@@ -230,18 +230,27 @@ function startTwoStageOrderAlert(hasUnconfirmed: () => boolean) {
       cachedMusic2.preload = "auto";
     }
 
-    cachedMusic1.loop = true;
+    cachedMusic1.loop = false;
     cachedMusic1.volume = 1;
     cachedMusic1.currentTime = 0;
     void cachedMusic1.play().catch(() => playSynthFallback());
 
+    if (escalationTimer !== null) {
+      window.clearTimeout(escalationTimer);
+      escalationTimer = null;
+    }
+
     escalationTimer = window.setTimeout(() => {
+      escalationTimer = null;
+
       if (cachedMusic1) {
         cachedMusic1.pause();
         cachedMusic1.currentTime = 0;
+        cachedMusic1.loop = false;
       }
 
-      if (!isEscalationActive || !hasUnconfirmed()) {
+      const stillPending = hasUnconfirmed();
+      if (!isEscalationActive || !stillPending) {
         stopOrderAlertLoop();
         return;
       }
@@ -250,9 +259,11 @@ function startTwoStageOrderAlert(hasUnconfirmed: () => boolean) {
         cachedMusic2.loop = true;
         cachedMusic2.volume = 1;
         cachedMusic2.currentTime = 0;
-        void cachedMusic2.play().catch(() => playSynthFallback());
+        void cachedMusic2.play().catch(() => {
+          playSynthFallback();
+        });
       }
-    }, 5000);
+    }, 3000);
   } catch {
     playSynthFallback();
   }
