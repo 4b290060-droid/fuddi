@@ -319,7 +319,7 @@ if (targetDate) {
         note: finalNote,
         lineUserId,
         subtotal: totals.subtotal,
-        deliveryFee: totals.deliveryFee,
+        deliveryFee: 0,
         totalAmount: totals.totalAmount,
         items: {
           create: orderItemsData,

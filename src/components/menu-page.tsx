@@ -306,12 +306,7 @@ function getLastOrderIdSnapshot(): string | null {
   const isDeliveryBelowMin = isBeigangDelivery && subtotal < BEIGANG_MIN_DELIVERY;
   const remainingForDelivery = Math.max(0, BEIGANG_MIN_DELIVERY - subtotal);
 
-  const deliveryFee =
-    orderType === "PICKUP"
-      ? 0
-      : isBeigangDelivery
-        ? 0
-        : normalizeDeliveryFee(store.deliveryFee);
+  const deliveryFee = 0;
   const total = subtotal + deliveryFee;
 
   const orderingMode = store.orderingMode ?? "OPEN";

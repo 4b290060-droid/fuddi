@@ -4,10 +4,8 @@ export const DELIVERY_MIN_SUBTOTAL = 300;
 export const DEFAULT_DELIVERY_FEE = 0;
 export const DELIVERY_FEE = DEFAULT_DELIVERY_FEE;
 
-export function normalizeDeliveryFee(fee: unknown): number {
-  const n = Number(fee);
-  if (!Number.isInteger(n) || n < 0 || n > 500) return DEFAULT_DELIVERY_FEE;
-  return n;
+export function normalizeDeliveryFee(_fee?: number | null): number {
+  return 0;
 }
 
 export function getDeliveryFee(
