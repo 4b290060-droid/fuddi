@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import {
   formatWindowsLabel,
   getPickupSlotsForDate,
@@ -28,6 +28,7 @@ interface CreateOrderBody {
   customerName?: string;
   customerPhone?: string;
   deliveryAddress?: string;
+  deliveryArea?: "BEIGANG" | "OTHER";
   pickupTime?: string;
   note?: string;
   lineUserId?: string;
@@ -96,6 +97,15 @@ if (!/^[\u4e00-\u9fff\u3400-\u4dbf·]{2,5}$/.test(customerName)) {
   const rawNote = body.note?.trim() ?? "";
   const rawLineUserId = typeof body.lineUserId === "string" ? body.lineUserId.trim() : "";
   const lineUserId = /^U[0-9a-f]{32}$/i.test(rawLineUserId) ? rawLineUserId : null;
+
+  const deliveryArea =
+    body.deliveryArea === "BEIGANG" || body.deliveryArea === "OTHER"
+      ? body.deliveryArea
+      : null;
+
+  if (type === "DELIVERY" && !deliveryArea) {
+    return badRequest("請選擇外送地區（北港鎮或北港以外地區）。");
+  }
 
   if (type === "DELIVERY" && !deliveryAddress) {
     return badRequest("外送訂單請填寫送達地址。");
@@ -269,9 +279,9 @@ if (targetDate) {
 
     // 6. 北港鎮內滿 300 免運；北港鎮外不套用 300 門檻，交由老闆確認是否外送
     const isBeigangDelivery =
-      type === "DELIVERY" && deliveryAddress.includes("北港");
+      type === "DELIVERY" && deliveryArea === "BEIGANG";
     const isOutsideBeigangDelivery =
-      type === "DELIVERY" && !isBeigangDelivery;
+      type === "DELIVERY" && deliveryArea === "OTHER";
 
     if (isBeigangDelivery && subtotal < 300) {
       return badRequest(
