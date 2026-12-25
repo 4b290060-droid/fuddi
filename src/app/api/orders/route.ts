@@ -10,7 +10,7 @@ import {
   parsePickupScheduleInput,
 } from "@/lib/business-hours";
 import { prisma } from "@/lib/prisma";
-import { calculateOrderTotals, normalizeDeliveryFee } from "@/lib/pricing";
+import { calculateOrderTotals, isInBeigangTownship } from "@/lib/pricing";
 import {
   buildOrderCreatedNotification,
   formatOrderSummary,
@@ -278,8 +278,8 @@ if (targetDate) {
     const subtotal = orderItemsData.reduce((sum, i) => sum + i.subtotal, 0);
 
     // 6. 北港鎮內滿 300 免運；北港鎮外不套用 300 門檻，交由老闆確認是否外送
-    const isBeigangDelivery = type === "DELIVERY" && deliveryArea === "BEIGANG";
-    const isOutsideBeigangDelivery = type === "DELIVERY" && deliveryArea === "OTHER";
+    const isBeigangDelivery = type === "DELIVERY" && isInBeigangTownship(deliveryAddress);
+    const isOutsideBeigangDelivery = type === "DELIVERY" && !isBeigangDelivery;
 
     if (isBeigangDelivery && subtotal < 300) {
       return badRequest(

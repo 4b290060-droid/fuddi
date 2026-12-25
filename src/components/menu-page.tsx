@@ -17,7 +17,7 @@ import {
   getPickupSlotsForDate,
   isClosedDate,
 } from "@/lib/business-hours";
-import { formatPrice, normalizeDeliveryFee } from "@/lib/pricing";
+import { formatPrice, normalizeDeliveryFee, isInBeigangTownship } from "@/lib/pricing";
 import { initLiff } from "@/lib/liff";
 
 const BEIGANG_MIN_DELIVERY = 300;
