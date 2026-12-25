@@ -278,10 +278,8 @@ if (targetDate) {
     const subtotal = orderItemsData.reduce((sum, i) => sum + i.subtotal, 0);
 
     // 6. 北港鎮內滿 300 免運；北港鎮外不套用 300 門檻，交由老闆確認是否外送
-    const isBeigangDelivery =
-      type === "DELIVERY" && deliveryArea === "BEIGANG";
-    const isOutsideBeigangDelivery =
-      type === "DELIVERY" && deliveryArea === "OTHER";
+    const isBeigangDelivery = type === "DELIVERY" && deliveryArea === "BEIGANG";
+    const isOutsideBeigangDelivery = type === "DELIVERY" && deliveryArea === "OTHER";
 
     if (isBeigangDelivery && subtotal < 300) {
       return badRequest(
@@ -289,12 +287,7 @@ if (targetDate) {
       );
     }
 
-    const baseDeliveryFee =
-      type === "PICKUP"
-        ? 0
-        : isBeigangDelivery
-          ? 0
-          : normalizeDeliveryFee(store?.deliveryFee);
+    const baseDeliveryFee = 0;
 
     const totals = calculateOrderTotals(
   orderItemsData.map((i) => ({ price: i.price, quantity: i.quantity })),
@@ -304,7 +297,7 @@ if (targetDate) {
 
     const flags: string[] = [];
     if (isOutsideBeigangDelivery) {
-      flags.push("[北港鎮外-待老闆確認外送與運費]");
+      flags.push("[北港鎮外-此訂單金額是否可外送至此地區將由老闆決定]");
     }
     if (totals.totalAmount >= HIGH_RISK_AMOUNT_THRESHOLD) {
       flags.push("[大額單提醒]");

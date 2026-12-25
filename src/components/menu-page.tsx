@@ -603,7 +603,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                   : "border border-line bg-paper text-ink hover:bg-paper-deep"
               }`}
             >
-              自取（免運）
+              自取（即可送）
             </button>
             <button
               type="button"
@@ -614,7 +614,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                   : "border border-line bg-paper text-ink hover:bg-paper-deep"
               }`}
             >
-              外送（北港滿 NT$300 免運）
+              外送（北港滿 NT$300 即可送）
             </button>
           </div>
 
@@ -897,7 +897,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                       ? "運費（自取）"
                       : isOutsideBeigangDelivery
                         ? "運費（北港鎮外待確認）"
-                        : "運費（北港鎮滿 300 免運）"}
+                        : "運費（北港鎮滿 300 即可送）"}
                   </span>
                   <span>{formatPrice(deliveryFee)}</span>
                 </div>
