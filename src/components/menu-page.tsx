@@ -297,11 +297,11 @@ function getLastOrderIdSnapshot(): string | null {
 
   const trimmedAddress = deliveryAddress.trim();
   const isBeigangDelivery =
-    orderType === "DELIVERY" && trimmedAddress.includes("北港");
+    orderType === "DELIVERY" && isInBeigangTownship(trimmedAddress);
   const isOutsideBeigangDelivery =
     orderType === "DELIVERY" &&
     trimmedAddress.length > 0 &&
-    !trimmedAddress.includes("北港");
+    !isInBeigangTownship(trimmedAddress);
 
   const isDeliveryBelowMin = isBeigangDelivery && subtotal < BEIGANG_MIN_DELIVERY;
   const remainingForDelivery = Math.max(0, BEIGANG_MIN_DELIVERY - subtotal);
@@ -901,7 +901,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                   <span className="text-seal">{formatPrice(total)}</span>
                 </div>
                 <p className="mt-2 text-xs text-ink-muted">
-                  * 北港鎮滿 NT$300 免外送費；非北港鎮外送不適用此限制，送出後由老闆確認是否外送及運費。
+                  * 北港鎮滿 NT$300 即可送（不額外收外送費）；非北港鎮外送不適用此限制，此訂單金額是否可外送至此地區將由老闆決定。
                 </p>
                 {isDeliveryBelowMin && (
                   <p className="mt-2 rounded-sm border border-amber-400/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">
