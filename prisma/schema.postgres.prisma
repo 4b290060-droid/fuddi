@@ -96,13 +96,11 @@ model OrderItem {
 }
 
 model BlockedPhone {
-  id        Int       @id @default(autoincrement())
-  phone     String    @unique
-  reason    String?
-  noShowCount Int       @default(1)
-  isActive  Boolean   @default(true)
-  blockedAt DateTime  @default(now())
-  expiresAt DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id          Int      @id @default(autoincrement())
+  phone       String   @unique
+  reason      String?
+  noShowCount Int      @default(1)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
