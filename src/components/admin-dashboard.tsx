@@ -147,14 +147,48 @@ let cachedMusic1: HTMLAudioElement | null = null;
 let cachedMusic2: HTMLAudioElement | null = null;
 let escalationTimer: number | null = null;
 let isEscalationActive = false;
+let alertEpoch = 0;
+let sharedAudioCtx: AudioContext | null = null;
+
+function getUnlockedAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === "suspended") {
+    void sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+function unlockOrderAlertAudio() {
+  getUnlockedAudioContext();
+  try {
+    if (!cachedMusic1) {
+      cachedMusic1 = new Audio("/sounds/music-2.mp3?v=20261224184928");
+      cachedMusic1.preload = "auto";
+    }
+    if (!cachedMusic2) {
+      cachedMusic2 = new Audio("/sounds/music-1.mp3?v=20261224184928");
+      cachedMusic2.preload = "auto";
+    }
+  } catch {
+    // 忽略建立例外
+  }
+}
 
 function playFallbackAlertTone(ctx: AudioContext) {
   const now = ctx.currentTime;
   const notes = [
-    { freq: 880, start: 0, dur: 0.16, peak: 0.24 },
-    { freq: 1174.66, start: 0.18, dur: 0.22, peak: 0.26 },
-    { freq: 880, start: 0.56, dur: 0.16, peak: 0.24 },
-    { freq: 1174.66, start: 0.74, dur: 0.34, peak: 0.28 },
+    { freq: 987.77, start: 0, dur: 0.14, peak: 0.35 },
+    { freq: 1318.51, start: 0.16, dur: 0.22, peak: 0.38 },
+    { freq: 987.77, start: 0.5, dur: 0.14, peak: 0.35 },
+    { freq: 1318.51, start: 0.66, dur: 0.34, peak: 0.4 },
   ];
 
   for (const n of notes) {
@@ -175,105 +209,84 @@ function playFallbackAlertTone(ctx: AudioContext) {
 function playSynthFallback() {
   if (typeof window === "undefined") return;
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getUnlockedAudioContext();
+    if (!ctx) return;
     playFallbackAlertTone(ctx);
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 1800);
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+      navigator.vibrate([180, 90, 180]);
+    }
   } catch {
     // 忽略未解鎖音訊例外
   }
 }
 
 function stopOrderAlertLoop() {
+  alertEpoch += 1;
   isEscalationActive = false;
   if (escalationTimer !== null) {
     window.clearTimeout(escalationTimer);
     escalationTimer = null;
   }
-  if (cachedMusic1) {
-    cachedMusic1.pause();
-    cachedMusic1.currentTime = 0;
-    cachedMusic1.loop = false;
+  for (const el of [cachedMusic1, cachedMusic2]) {
+    if (!el) continue;
+    el.pause();
+    el.currentTime = 0;
+    el.loop = false;
   }
-  if (cachedMusic2) {
-    cachedMusic2.pause();
-    cachedMusic2.currentTime = 0;
-    cachedMusic2.loop = false;
+}
+
+function playTrackWithPriority(
+  track: "music1" | "music2",
+  epoch: number,
+  loop: boolean,
+) {
+  unlockOrderAlertAudio();
+  const el = track === "music1" ? cachedMusic1 : cachedMusic2;
+  const other = track === "music1" ? cachedMusic2 : cachedMusic1;
+  if (other) {
+    other.pause();
+    other.currentTime = 0;
+    other.loop = false;
   }
-  cachedMusic1 = null;
-  cachedMusic2 = null;
+  if (!el) {
+    if (epoch === alertEpoch) playSynthFallback();
+    return;
+  }
+  el.loop = loop;
+  el.volume = 1;
+  el.currentTime = 0;
+  void el.play().catch(() => {
+    if (epoch === alertEpoch) playSynthFallback();
+  });
 }
 
 function playDingDongChime() {
   if (typeof window === "undefined") return;
-  try {
-    if (!cachedMusic1) {
-      cachedMusic1 = new Audio("/sounds/music-2.mp3?v=20261224184928");
-      cachedMusic1.preload = "auto";
-    }
-    cachedMusic1.loop = true;
-    cachedMusic1.volume = 1;
-    cachedMusic1.currentTime = 0;
-    void cachedMusic1.play().catch(() => playSynthFallback());
-  } catch {
-    playSynthFallback();
-  }
+  stopOrderAlertLoop();
+  const epoch = alertEpoch;
+  playTrackWithPriority("music1", epoch, true);
 }
 
 function startTwoStageOrderAlert(hasUnconfirmed: () => boolean) {
   if (typeof window === "undefined") return;
 
   stopOrderAlertLoop();
+  const epoch = alertEpoch;
   isEscalationActive = true;
 
-  try {
-    if (!cachedMusic1) {
-      cachedMusic1 = new Audio("/sounds/music-2.mp3?v=20261224184928");
-      cachedMusic1.preload = "auto";
+  playTrackWithPriority("music1", epoch, false);
+
+  escalationTimer = window.setTimeout(() => {
+    escalationTimer = null;
+    if (epoch !== alertEpoch || !isEscalationActive) return;
+
+    if (!hasUnconfirmed()) {
+      stopOrderAlertLoop();
+      return;
     }
-    if (!cachedMusic2) {
-      cachedMusic2 = new Audio("/sounds/music-1.mp3?v=20261224184928");
-      cachedMusic2.preload = "auto";
-    }
 
-    cachedMusic1.loop = false;
-    cachedMusic1.volume = 1;
-    cachedMusic1.currentTime = 0;
-    void cachedMusic1.play().catch(() => playSynthFallback());
-
-    escalationTimer = window.setTimeout(() => {
-      escalationTimer = null;
-
-      if (cachedMusic1) {
-        cachedMusic1.pause();
-        cachedMusic1.currentTime = 0;
-        cachedMusic1.loop = false;
-      }
-
-      const stillPending = hasUnconfirmed();
-      if (!isEscalationActive || !stillPending) {
-        stopOrderAlertLoop();
-        return;
-      }
-
-      if (cachedMusic2) {
-        cachedMusic2.loop = true;
-        cachedMusic2.volume = 1;
-        cachedMusic2.currentTime = 0;
-        void cachedMusic2.play().catch(() => {
-          playSynthFallback();
-        });
-      }
-    }, 3000);
-  } catch {
-    playSynthFallback();
-  }
+    playTrackWithPriority("music2", epoch, true);
+  }, 3000);
 }
 export function AdminDashboard({
   initialOrders = [],
