@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -71,6 +71,16 @@ export type RevenueSummary = {
   avgOrderValue?: number;
   pickupAmount?: number;
   deliveryAmount?: number;
+  revenueToday?: number;
+  revenue7d?: number;
+  revenue30d?: number;
+  orderCountToday?: number;
+  orderCount7d?: number;
+  orderCount30d?: number;
+  cancelledCount30d?: number;
+  pickupRevenue30d?: number;
+  deliveryRevenue30d?: number;
+  avgOrderValue30d?: number;
 };
 
 export type AdminDashboardProps = {
@@ -1227,34 +1237,42 @@ export function AdminDashboard({
             <h2 className="font-serif-title text-lg font-bold">營業額總覽</h2>
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="rounded-sm border border-line bg-paper-deep p-4">
-                <p className="text-xs text-ink-muted">今日有效營業額</p>
-                <p className="mt-1 text-xl font-bold">
-                  {formatMoney(revenue?.todayAmount)}
-                </p>
-                <p className="text-xs text-ink-muted">{revenue?.todayCount ?? 0} 筆</p>
-              </div>
-              <div className="rounded-sm border border-line bg-paper-deep p-4">
-                <p className="text-xs text-ink-muted">近 7 天有效營業額</p>
-                <p className="mt-1 text-xl font-bold">
-                  {formatMoney(revenue?.weekAmount)}
-                </p>
-                <p className="text-xs text-ink-muted">{revenue?.weekCount ?? 0} 筆</p>
-              </div>
-              <div className="rounded-sm border border-line bg-paper-deep p-4">
-                <p className="text-xs text-ink-muted">近 30 天有效營業額</p>
-                <p className="mt-1 text-xl font-bold">
-                  {formatMoney(revenue?.monthAmount)}
-                </p>
-                <p className="text-xs text-ink-muted">
-                  {revenue?.monthCount ?? 0} 筆 · 均單{" "}
-                  {formatMoney(revenue?.avgOrderValue)}
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-6 text-sm text-ink-muted">
-              <span>自取小計：{formatMoney(revenue?.pickupAmount)}</span>
-              <span>外送小計：{formatMoney(revenue?.deliveryAmount)}</span>
-            </div>
+  <p className="text-xs text-ink-muted">今日有效營業額</p>
+  <p className="mt-1 text-xl font-bold">
+    {formatMoney(revenue?.todayAmount ?? revenue?.revenueToday ?? 0)}
+  </p>
+  <p className="text-xs text-ink-muted">
+    {revenue?.todayCount ?? revenue?.orderCountToday ?? 0} 筆
+  </p>
+</div>
+<div className="rounded-sm border border-line bg-paper-deep p-4">
+  <p className="text-xs text-ink-muted">近 7 天有效營業額</p>
+  <p className="mt-1 text-xl font-bold">
+    {formatMoney(revenue?.weekAmount ?? revenue?.revenue7d ?? 0)}
+  </p>
+  <p className="text-xs text-ink-muted">
+    {revenue?.weekCount ?? revenue?.orderCount7d ?? 0} 筆
+  </p>
+</div>
+<div className="rounded-sm border border-line bg-paper-deep p-4">
+  <p className="text-xs text-ink-muted">近 30 天有效營業額</p>
+  <p className="mt-1 text-xl font-bold">
+    {formatMoney(revenue?.monthAmount ?? revenue?.revenue30d ?? 0)}
+  </p>
+  <p className="text-xs text-ink-muted">
+    {revenue?.monthCount ?? revenue?.orderCount30d ?? 0} 筆 · 均單{" "}
+    {formatMoney(revenue?.avgOrderValue ?? revenue?.avgOrderValue30d ?? 0)}
+  </p>
+</div>
+</div>
+<div className="flex flex-wrap gap-6 text-sm text-ink-muted">
+  <span>
+    自取小計：{formatMoney(revenue?.pickupAmount ?? revenue?.pickupRevenue30d ?? 0)}
+  </span>
+  <span>
+    外送小計：{formatMoney(revenue?.deliveryAmount ?? revenue?.deliveryRevenue30d ?? 0)}
+  </span>
+</div>
           </section>
         ) : (
           <section className="space-y-4">
