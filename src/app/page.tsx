@@ -72,7 +72,7 @@ async function MenuContent() {
         name: item.name,
         description: item.description,
         price: item.price,
-        imageUrl: item.imageUrl?.trim() || fallbackImage,
+        imageUrl: item.imageUrl?.trim() || "/logo.png",
         isAvailable: item.isAvailable,
         categoryId: item.categoryId,
       })),

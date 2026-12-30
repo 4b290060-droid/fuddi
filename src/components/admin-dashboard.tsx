@@ -317,7 +317,6 @@ export function AdminDashboard({
   );
   const [newItemName, setNewItemName] = useState("");
   const [newItemPrice, setNewItemPrice] = useState("");
-  const [newItemImageUrl, setNewItemImageUrl] = useState("");
   const [newItemAvailable, setNewItemAvailable] = useState(true);
   const [creatingItem, setCreatingItem] = useState(false);
   const [menuFeedback, setMenuFeedback] = useState<string | null>(null);
@@ -685,7 +684,6 @@ export function AdminDashboard({
           name: newItemName.trim(),
           price: parsedPrice,
           isAvailable: newItemAvailable,
-          imageUrl: newItemImageUrl.trim() || null,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -714,9 +712,8 @@ export function AdminDashboard({
 
       setNewItemName("");
       setNewItemPrice("");
-      setNewItemImageUrl("");
       setNewItemAvailable(true);
-      setMenuFeedback("已新增餐點；未填圖片者已自動套用 Logo 預設圖。");
+      setMenuFeedback("已新增餐點，預設套用 Logo 圖片。");
     } catch {
       setError("新增餐點時發生網路錯誤。");
     } finally {
@@ -1256,7 +1253,7 @@ export function AdminDashboard({
 
                         <form
               onSubmit={(e) => void handleCreateMenuItem(e)}
-              className="grid gap-3 rounded-sm border border-line bg-paper p-4 md:grid-cols-6"
+              className="grid gap-3 rounded-sm border border-line bg-paper p-4 md:grid-cols-5"
             >
               <select
                 value={newItemCategoryId}
@@ -1285,13 +1282,6 @@ export function AdminDashboard({
                 onChange={(e) => setNewItemPrice(e.target.value)}
                 className="rounded-sm border border-line bg-paper-deep px-3 py-2 text-sm"
               />
-              <input
-                type="text"
-                placeholder="圖片網址或 /...（留空自動用 Logo）"
-                value={newItemImageUrl}
-                onChange={(e) => setNewItemImageUrl(e.target.value)}
-                className="rounded-sm border border-line bg-paper-deep px-3 py-2 text-sm"
-              />
               <label className="flex items-center gap-2 text-sm text-ink">
                 <input
                   type="checkbox"
@@ -1300,21 +1290,13 @@ export function AdminDashboard({
                 />
                 立即上架
               </label>
-              <div className="flex items-center gap-2">
-                <img
-                  src={newItemImageUrl.trim() || "/logo.png"}
-                  alt="餐點預覽"
-                  onError={(e) => {
-                    e.currentTarget.src = "/logo.png";
-                  }}
-                  className="h-10 w-10 shrink-0 rounded-sm border border-line object-cover"
-                />
-                <Button type="submit" disabled={creatingItem}>
+              <div className="flex items-center">
+                <Button type="submit" disabled={creatingItem} className="w-full">
                   {creatingItem ? "新增中..." : "新增餐點"}
                 </Button>
               </div>
               {menuFeedback ? (
-                <p className="text-xs text-ink-muted md:col-span-6">
+                <p className="text-xs text-ink-muted md:col-span-5">
                   {menuFeedback}
                 </p>
               ) : null}
