@@ -4,8 +4,22 @@ import { requireAdminAuth } from "@/lib/admin-api-guard";
 
 type Ctx = { params: Promise<{ id: string }> | { id: string } };
 
+function normalizeImageUrl(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://")
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
 export async function PATCH(request: Request, context: Ctx) {
-  const unauthorized = requireAdminAuth(request);
+  const unauthorized = await requireAdminAuth(request);
   if (unauthorized) return unauthorized;
 
   const params = await Promise.resolve(context.params);
@@ -14,14 +28,22 @@ export async function PATCH(request: Request, context: Ctx) {
     return NextResponse.json({ error: "餐點 ID 不正確。" }, { status: 400 });
   }
 
-  let body: { isAvailable?: boolean; price?: number };
+  let body: {
+    isAvailable?: boolean;
+    price?: number;
+    imageUrl?: string | null;
+  };
   try {
-    body = (await request.json()) as { isAvailable?: boolean; price?: number };
+    body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ error: "無效的 JSON 格式。" }, { status: 400 });
   }
 
-  const data: { isAvailable?: boolean; price?: number } = {};
+  const data: {
+    isAvailable?: boolean;
+    price?: number;
+    imageUrl?: string | null;
+  } = {};
 
   if (body.isAvailable !== undefined) {
     if (typeof body.isAvailable !== "boolean") {
@@ -36,6 +58,13 @@ export async function PATCH(request: Request, context: Ctx) {
       return NextResponse.json({ error: "價格必須是 0 到 100000 的整數。" }, { status: 400 });
     }
     data.price = price;
+  }
+
+  if (body.imageUrl !== undefined) {
+    if (body.imageUrl !== null && typeof body.imageUrl !== "string") {
+      return NextResponse.json({ error: "imageUrl 格式不正確。" }, { status: 400 });
+    }
+    data.imageUrl = normalizeImageUrl(body.imageUrl);
   }
 
   if (Object.keys(data).length === 0) {
@@ -56,6 +85,7 @@ export async function PATCH(request: Request, context: Ctx) {
       price: true,
       isAvailable: true,
       categoryId: true,
+      imageUrl: true,
       updatedAt: true,
     },
   });
