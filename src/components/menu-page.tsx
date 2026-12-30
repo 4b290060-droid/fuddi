@@ -377,7 +377,7 @@ function getLastOrderIdSnapshot(): string | null {
   }
 async function handleSubmitConfirmed(e?: React.FormEvent) {
     if (!CHINESE_NAME_RE.test(customerName.trim())) {
-      setError("聯絡人姓名為必填，且須為 2～20 個中文字。");
+      setError("聯絡人姓名為必填，且須為 2～5 個中文字。");
       return;
     }
 
