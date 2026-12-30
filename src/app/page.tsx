@@ -5,13 +5,13 @@ import { MenuPage } from "@/components/menu-page";
 export const dynamic = "force-dynamic";
 
 const CATEGORY_FALLBACK_IMAGES: Record<string, string> = {
-  丼飯: "/images/chicken-leg-don.jpg",
-  咖哩飯: "/images/chicken-leg-curry.jpg",
-  蛋包飯: "/images/pork-loin-omurice.jpg",
-  咖哩蛋包飯: "/images/karaage-curry.jpg",
-  單點肉品: "/images/beef.jpg",
-  點心炸物: "/images/pork-katsu-bento.jpg",
-  "單點肉品 / 點心炸物": "/images/chicken-cutlet-bento.jpg",
+  丼飯: "/images/donburi/chicken-leg-don.jpg",
+  咖哩飯: "/images/curry/chicken-leg-curry.jpg",
+  蛋包飯: "/images/omelet-rice/pork-loin-omurice.jpg",
+  咖哩蛋包飯: "/images/curry/karaage-curry.jpg",
+  單點肉品: "/images/donburi/beef.jpg",
+  點心炸物: "/images/other/pork-katsu-bento.jpg",
+  "單點肉品 / 點心炸物": "/images/other/chicken-cutlet-bento.jpg",
 };
 
 async function MenuContent() {

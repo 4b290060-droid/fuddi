@@ -1,4 +1,4 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdminAuth } from "@/lib/admin-api-guard";
 
@@ -22,6 +22,7 @@ export async function GET(request: Request) {
             price: true,
             isAvailable: true,
             categoryId: true,
+            imageUrl: true,
           },
         },
       },
