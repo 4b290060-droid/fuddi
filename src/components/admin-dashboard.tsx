@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -43,6 +43,7 @@ export type MenuItemRow = {
   isAvailable: boolean;
   categoryId: number;
   sortOrder?: number;
+  imageUrl?: string | null;
 };
 
 export type CategoryRow = {
@@ -311,6 +312,15 @@ export function AdminDashboard({
     }
     return map;
   });
+  const [newItemCategoryId, setNewItemCategoryId] = useState<number>(
+    initialCategories[0]?.id ?? 0,
+  );
+  const [newItemName, setNewItemName] = useState("");
+  const [newItemPrice, setNewItemPrice] = useState("");
+  const [newItemImageUrl, setNewItemImageUrl] = useState("");
+  const [newItemAvailable, setNewItemAvailable] = useState(true);
+  const [creatingItem, setCreatingItem] = useState(false);
+  const [menuFeedback, setMenuFeedback] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<number | "ALL">("ALL");
   const [blockedPhones, setBlockedPhones] = useState<BlockedPhoneRow[]>([]);
   const [newPhone, setNewPhone] = useState("");
@@ -648,6 +658,69 @@ export function AdminDashboard({
       setError("網路異常，更新價格失敗。");
     } finally {
       setBusyId(null);
+    }
+  }
+  async function handleCreateMenuItem(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setMenuFeedback(null);
+
+    const parsedPrice = Number(newItemPrice);
+    if (!newItemCategoryId || !newItemName.trim()) {
+      setError("請選擇分類並輸入餐點名稱。");
+      return;
+    }
+    if (!Number.isInteger(parsedPrice) || parsedPrice < 0) {
+      setError("請輸入有效的整數價格。");
+      return;
+    }
+
+    setCreatingItem(true);
+    try {
+      const res = await fetch("/api/admin/menu-items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          categoryId: newItemCategoryId,
+          name: newItemName.trim(),
+          price: parsedPrice,
+          isAvailable: newItemAvailable,
+          imageUrl: newItemImageUrl.trim() || null,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        item?: MenuItemRow;
+      };
+      if (!res.ok) {
+        setError(data.error || "新增餐點失敗。");
+        return;
+      }
+
+      if (data.item) {
+        const created = data.item;
+        setCategories((prev) =>
+          prev.map((cat) =>
+            cat.id === created.categoryId
+              ? { ...cat, items: [...(cat.items ?? []), created] }
+              : cat,
+          ),
+        );
+        setPriceDrafts((prev) => ({
+          ...prev,
+          [created.id]: String(created.price),
+        }));
+      }
+
+      setNewItemName("");
+      setNewItemPrice("");
+      setNewItemImageUrl("");
+      setNewItemAvailable(true);
+      setMenuFeedback("已新增餐點；未填圖片者已自動套用 Logo 預設圖。");
+    } catch {
+      setError("新增餐點時發生網路錯誤。");
+    } finally {
+      setCreatingItem(false);
     }
   }
 
@@ -1181,7 +1254,72 @@ export function AdminDashboard({
               ))}
             </div>
 
-            {visibleCategories.map((cat) => (
+                        <form
+              onSubmit={(e) => void handleCreateMenuItem(e)}
+              className="grid gap-3 rounded-sm border border-line bg-paper p-4 md:grid-cols-6"
+            >
+              <select
+                value={newItemCategoryId}
+                onChange={(e) => setNewItemCategoryId(Number(e.target.value))}
+                className="rounded-sm border border-line bg-paper-deep px-3 py-2 text-sm"
+              >
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                placeholder="餐點名稱"
+                value={newItemName}
+                onChange={(e) => setNewItemName(e.target.value)}
+                className="rounded-sm border border-line bg-paper-deep px-3 py-2 text-sm"
+              />
+              <input
+                type="number"
+                min={0}
+                step={1}
+                placeholder="價格"
+                value={newItemPrice}
+                onChange={(e) => setNewItemPrice(e.target.value)}
+                className="rounded-sm border border-line bg-paper-deep px-3 py-2 text-sm"
+              />
+              <input
+                type="text"
+                placeholder="圖片網址或 /...（留空自動用 Logo）"
+                value={newItemImageUrl}
+                onChange={(e) => setNewItemImageUrl(e.target.value)}
+                className="rounded-sm border border-line bg-paper-deep px-3 py-2 text-sm"
+              />
+              <label className="flex items-center gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  checked={newItemAvailable}
+                  onChange={(e) => setNewItemAvailable(e.target.checked)}
+                />
+                立即上架
+              </label>
+              <div className="flex items-center gap-2">
+                <img
+                  src={newItemImageUrl.trim() || "/logo.png"}
+                  alt="餐點預覽"
+                  onError={(e) => {
+                    e.currentTarget.src = "/logo.png";
+                  }}
+                  className="h-10 w-10 shrink-0 rounded-sm border border-line object-cover"
+                />
+                <Button type="submit" disabled={creatingItem}>
+                  {creatingItem ? "新增中..." : "新增餐點"}
+                </Button>
+              </div>
+              {menuFeedback ? (
+                <p className="text-xs text-ink-muted md:col-span-6">
+                  {menuFeedback}
+                </p>
+              ) : null}
+            </form>
+{visibleCategories.map((cat) => (
               <div
                 key={cat.id}
                 className="space-y-2.5 rounded-sm border border-line bg-paper p-4"

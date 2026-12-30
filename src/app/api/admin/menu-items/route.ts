@@ -46,6 +46,7 @@ export async function POST(request: Request) {
     name?: string;
     price?: number;
     isAvailable?: boolean;
+    imageUrl?: string | null;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -58,6 +59,16 @@ export async function POST(request: Request) {
   const price = Number(body.price);
   const isAvailable =
     typeof body.isAvailable === "boolean" ? body.isAvailable : true;
+
+  const rawImageUrl =
+    typeof body.imageUrl === "string" ? body.imageUrl.trim() : "";
+  const imageUrl =
+    rawImageUrl &&
+    (rawImageUrl.startsWith("/") ||
+      rawImageUrl.startsWith("https://") ||
+      rawImageUrl.startsWith("http://"))
+      ? rawImageUrl
+      : null;
 
   if (!Number.isInteger(categoryId) || categoryId <= 0) {
     return badRequest("請選擇有效的餐點分類。");
@@ -84,6 +95,7 @@ export async function POST(request: Request) {
         name,
         price,
         isAvailable,
+        imageUrl,
       },
       select: {
         id: true,
@@ -91,6 +103,7 @@ export async function POST(request: Request) {
         price: true,
         isAvailable: true,
         categoryId: true,
+        imageUrl: true,
       },
     });
 
