@@ -58,6 +58,7 @@ model MenuItem {
   price       Int
   imageUrl    String?
   isAvailable Boolean     @default(true)
+  unavailableUntil DateTime?
   categoryId  Int
   category    Category    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   orderItems  OrderItem[]
