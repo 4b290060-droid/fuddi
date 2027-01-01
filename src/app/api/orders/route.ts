@@ -302,9 +302,6 @@ if (targetDate) {
     if (totals.totalAmount >= HIGH_RISK_AMOUNT_THRESHOLD) {
       flags.push("[大額單提醒]");
     }
-    if (clientIp !== "unknown") {
-      flags.push(`[IP:${clientIp}]`);
-    }
 
     const finalNote = [flags.join(" "), rawNote].filter(Boolean).join(" ") || null;
 

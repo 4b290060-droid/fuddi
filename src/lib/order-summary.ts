@@ -38,6 +38,13 @@ export type OrderNotificationPayload = {
  * - future LINE Messaging API push/reply
  * - future LIFF share messages
  */
+function stripIpTag(note?: string | null): string {
+  if (!note) return "";
+  return note
+    .replace(/\s*\[IP:[^\]]+\]/gi, "")
+    .replace(/^\s*\|\s*|\s*\|\s*$/g, "")
+    .trim();
+}
 export function formatOrderSummary(order: OrderSummaryInput): string {
   const typeLabel = ORDER_TYPE_LABELS[order.type];
   const statusLabel = order.status ? ORDER_STATUS_LABELS[order.status] : null;
@@ -58,7 +65,7 @@ export function formatOrderSummary(order: OrderSummaryInput): string {
     lines.push(`預計取餐時間：${order.pickupTime ?? "-"}`);
   }
 
-  if (order.note) lines.push(`備註：${order.note}`);
+  const cleanNote = stripIpTag(order.note); if (cleanNote) lines.push(`備註：${cleanNote}`);
   if (order.lineUserId) lines.push(`LINE User ID：${order.lineUserId}`);
 
   lines.push("", "品項：");
@@ -93,7 +100,7 @@ export function formatOrderStatusUpdateSummary(order: OrderSummaryInput): string
     lines.push(`預計取餐時間：${order.pickupTime ?? "-"}`);
   }
 
-  if (order.note) lines.push(`備註：${order.note}`);
+  const cleanNote = stripIpTag(order.note); if (cleanNote) lines.push(`備註：${cleanNote}`);
   lines.push("", "品項：");
   for (const item of order.items) {
     lines.push(`- ${item.name} x${item.quantity}`);
