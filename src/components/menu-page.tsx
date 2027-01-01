@@ -598,7 +598,7 @@ async function handleSubmitConfirmed(e?: React.FormEvent) {
                   : "border border-line bg-paper text-ink hover:bg-paper-deep"
               }`}
             >
-              自取（即可送）
+              自取
             </button>
             <button
               type="button"
