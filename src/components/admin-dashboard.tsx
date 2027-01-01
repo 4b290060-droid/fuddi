@@ -700,6 +700,7 @@ export function AdminDashboard({
   }
   const [bulkKeyword, setBulkKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
+  const [selectedBulkIds, setSelectedBulkIds] = useState<number[]>([]);
   const [bulkMode, setBulkMode] = useState<Exclude<AvailabilityMode, "AVAILABLE">>("TODAY");
   const [bulkBusy, setBulkBusy] = useState(false);
   const [onlyUnavailable, setOnlyUnavailable] = useState(false);
@@ -732,11 +733,23 @@ export function AdminDashboard({
     }
     setError(null);
     setAppliedKeyword(kw);
+    const ids: number[] = [];
+    const lower = kw.toLowerCase();
+    for (const cat of categories) {
+      if (selectedCategoryId !== "ALL" && cat.id !== selectedCategoryId) continue;
+      for (const item of cat.items ?? []) {
+        if (!item.name.toLowerCase().includes(lower)) continue;
+        if (onlyUnavailable && item.isAvailable && !item.unavailableUntil) continue;
+        ids.push(item.id);
+      }
+    }
+    setSelectedBulkIds(ids);
   }
 
   function clearKeywordSearch() {
     setBulkKeyword("");
     setAppliedKeyword("");
+    setSelectedBulkIds([]);
     setError(null);
   }
 
@@ -769,13 +782,38 @@ export function AdminDashboard({
     return list;
   }
 
+  function toggleBulkItem(id: number) {
+    setSelectedBulkIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  function selectAllPreviewItems() {
+    const ids = getPreviewItems().map(({ item }) => item.id);
+    setSelectedBulkIds(ids);
+  }
+
+  function clearPreviewSelection() {
+    setSelectedBulkIds([]);
+  }
   async function applyBulkAvailability(targetMode: "SOLD_OUT" | "RESTORE") {
     const kw = bulkKeyword.trim();
     if (kw.length < 2) {
       setError("請至少輸入 2 個字元再執行批次操作。");
       return;
     }
-    const matched = getMatchedBulkItems();
+    const previewRows = getPreviewItems();
+    const matchedSource =
+      previewRows.length > 0
+        ? previewRows
+            .filter(({ item }) => selectedBulkIds.includes(item.id))
+            .map(({ item }) => item)
+        : getMatchedBulkItems();
+    if (previewRows.length > 0 && matchedSource.length === 0) {
+      setError("請先勾選至少 1 項要操作的品項。");
+      return;
+    }
+    const matched = matchedSource;
     const candidates =
       targetMode === "RESTORE"
         ? matched.filter((i) => !i.isAvailable || Boolean(i.unavailableUntil))
@@ -1521,26 +1559,56 @@ export function AdminDashboard({
           </div>
           {appliedKeyword.trim().length >= 2 && (
             <div className="mt-2 rounded-sm border border-line bg-paper p-2.5">
-              <div className="mb-1.5 flex items-center justify-between text-xs text-ink-muted">
-                <span>查詢「{appliedKeyword}」結果：{getPreviewItems().length} 項</span>
-                <span>勾選／批次前請確認下方品項</span>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+                <span>
+                  查詢「{appliedKeyword}」結果：{getPreviewItems().length} 項（已選 {selectedBulkIds.length} 項）
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={selectAllPreviewItems}
+                    className="underline hover:text-ink"
+                  >
+                    全選
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearPreviewSelection}
+                    className="underline hover:text-ink"
+                  >
+                    取消全選
+                  </button>
+                </div>
               </div>
               {getPreviewItems().length === 0 ? (
                 <p className="text-xs text-ink-muted">沒有符合的品項。</p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  {getPreviewItems().map(({ categoryName, item }) => (
-                    <span
-                      key={item.id}
-                      className="inline-flex items-center gap-1 rounded-sm border border-line bg-paper-deep/50 px-2 py-0.5 text-xs text-ink"
-                    >
-                      <span className="text-ink-muted">[{categoryName}]</span>
-                      <span>{item.name}</span>
-                      <span className={item.isAvailable ? "text-emerald-700" : "text-seal"}>
-                        ({formatUnavailableLabel(item)})
-                      </span>
-                    </span>
-                  ))}
+                  {getPreviewItems().map(({ categoryName, item }) => {
+                    const checked = selectedBulkIds.includes(item.id);
+                    return (
+                      <label
+                        key={item.id}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-sm border px-2 py-1 text-xs transition ${
+                          checked
+                            ? "border-seal/60 bg-seal/10 text-ink"
+                            : "border-line bg-paper-deep/50 text-ink-muted"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleBulkItem(item.id)}
+                          className="accent-seal"
+                        />
+                        <span className="text-ink-muted">[{categoryName}]</span>
+                        <span className="text-ink">{item.name}</span>
+                        <span className={item.isAvailable ? "text-emerald-700" : "text-seal"}>
+                          ({formatUnavailableLabel(item)})
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
               )}
             </div>
