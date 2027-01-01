@@ -699,6 +699,7 @@ export function AdminDashboard({
     }
   }
   const [bulkKeyword, setBulkKeyword] = useState("");
+  const [appliedKeyword, setAppliedKeyword] = useState("");
   const [bulkMode, setBulkMode] = useState<Exclude<AvailabilityMode, "AVAILABLE">>("TODAY");
   const [bulkBusy, setBulkBusy] = useState(false);
   const [onlyUnavailable, setOnlyUnavailable] = useState(false);
@@ -723,6 +724,36 @@ export function AdminDashboard({
     return { isAvailable: false, unavailableUntil: null as string | null };
   }
 
+  function runKeywordSearch() {
+    const kw = bulkKeyword.trim();
+    if (kw.length < 2) {
+      setError("請至少輸入 2 個字元再查詢。");
+      return;
+    }
+    setError(null);
+    setAppliedKeyword(kw);
+  }
+
+  function clearKeywordSearch() {
+    setBulkKeyword("");
+    setAppliedKeyword("");
+    setError(null);
+  }
+
+  function getPreviewItems(): Array<{ categoryName: string; item: MenuItemRow }> {
+    const kw = appliedKeyword.trim().toLowerCase();
+    if (kw.length < 2) return [];
+    const rows: Array<{ categoryName: string; item: MenuItemRow }> = [];
+    for (const cat of categories) {
+      if (selectedCategoryId !== "ALL" && cat.id !== selectedCategoryId) continue;
+      for (const item of cat.items ?? []) {
+        if (!item.name.toLowerCase().includes(kw)) continue;
+        if (onlyUnavailable && item.isAvailable && !item.unavailableUntil) continue;
+        rows.push({ categoryName: cat.name, item });
+      }
+    }
+    return rows;
+  }
   function getMatchedBulkItems(): MenuItemRow[] {
     const kw = bulkKeyword.trim().toLowerCase();
     if (kw.length < 2) return [];
@@ -1445,9 +1476,12 @@ export function AdminDashboard({
                 type="text"
                 value={bulkKeyword}
                 onChange={(e) => setBulkKeyword(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); runKeywordSearch(); } }}
                 placeholder="關鍵字（如：咖哩、雞排，至少 2 字）"
                 className="w-56 rounded-sm border border-line bg-paper px-2.5 py-1.5 text-xs text-ink"
               />
+              <Button size="sm" variant="outline" disabled={bulkBusy || busyId !== null} onClick={runKeywordSearch}>查詢</Button>
+              <Button size="sm" variant="ghost" disabled={bulkBusy || busyId !== null} onClick={clearKeywordSearch}>清除</Button>
               <select
                 aria-label="篩選分類"
                 value={selectedCategoryId}
@@ -1485,6 +1519,32 @@ export function AdminDashboard({
               </Button>
             </div>
           </div>
+          {appliedKeyword.trim().length >= 2 && (
+            <div className="mt-2 rounded-sm border border-line bg-paper p-2.5">
+              <div className="mb-1.5 flex items-center justify-between text-xs text-ink-muted">
+                <span>查詢「{appliedKeyword}」結果：{getPreviewItems().length} 項</span>
+                <span>勾選／批次前請確認下方品項</span>
+              </div>
+              {getPreviewItems().length === 0 ? (
+                <p className="text-xs text-ink-muted">沒有符合的品項。</p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {getPreviewItems().map(({ categoryName, item }) => (
+                    <span
+                      key={item.id}
+                      className="inline-flex items-center gap-1 rounded-sm border border-line bg-paper-deep/50 px-2 py-0.5 text-xs text-ink"
+                    >
+                      <span className="text-ink-muted">[{categoryName}]</span>
+                      <span>{item.name}</span>
+                      <span className={item.isAvailable ? "text-emerald-700" : "text-seal"}>
+                        ({formatUnavailableLabel(item)})
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
