@@ -698,6 +698,146 @@ export function AdminDashboard({
       setBusyId(null);
     }
   }
+  const [bulkKeyword, setBulkKeyword] = useState("");
+  const [bulkMode, setBulkMode] = useState<Exclude<AvailabilityMode, "AVAILABLE">>("TODAY");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [onlyUnavailable, setOnlyUnavailable] = useState(false);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | "ALL">("ALL");
+
+  function buildAvailabilityPayload(mode: AvailabilityMode) {
+    if (mode === "AVAILABLE") {
+      return { isAvailable: true, unavailableUntil: null as string | null };
+    }
+    if (mode === "30M") {
+      return {
+        isAvailable: false,
+        unavailableUntil: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+      };
+    }
+    if (mode === "TODAY") {
+      return {
+        isAvailable: false,
+        unavailableUntil: getNextTaipeiMidnightIso(),
+      };
+    }
+    return { isAvailable: false, unavailableUntil: null as string | null };
+  }
+
+  function getMatchedBulkItems(): MenuItemRow[] {
+    const kw = bulkKeyword.trim().toLowerCase();
+    if (kw.length < 2) return [];
+    const list: MenuItemRow[] = [];
+    for (const cat of categories) {
+      if (selectedCategoryId !== "ALL" && cat.id !== selectedCategoryId) continue;
+      for (const item of cat.items ?? []) {
+        if (item.name.toLowerCase().includes(kw)) {
+          list.push(item);
+        }
+      }
+    }
+    return list;
+  }
+
+  async function applyBulkAvailability(targetMode: "SOLD_OUT" | "RESTORE") {
+    const kw = bulkKeyword.trim();
+    if (kw.length < 2) {
+      setError("請至少輸入 2 個字元再執行批次操作。");
+      return;
+    }
+    const matched = getMatchedBulkItems();
+    const candidates =
+      targetMode === "RESTORE"
+        ? matched.filter((i) => !i.isAvailable || Boolean(i.unavailableUntil))
+        : matched.filter((i) => i.isAvailable);
+
+    if (candidates.length === 0) {
+      setError(
+        targetMode === "RESTORE"
+          ? "符合關鍵字的品項目前皆已供應中。"
+          : "符合關鍵字的品項目前皆已售完。"
+      );
+      return;
+    }
+
+    const modeLabel =
+      targetMode === "RESTORE"
+        ? "恢復供應"
+        : bulkMode === "30M"
+          ? "關閉 30 分鐘"
+          : bulkMode === "TODAY"
+            ? "今日無法供應"
+            : "售完直到再次開啟";
+
+    const ok = window.confirm(
+      `確定將「${kw}」符合的 ${candidates.length} 項餐點設為「${modeLabel}」嗎？`
+    );
+    if (!ok) return;
+
+    const effectiveMode: AvailabilityMode =
+      targetMode === "RESTORE" ? "AVAILABLE" : bulkMode;
+    const payload = buildAvailabilityPayload(effectiveMode);
+
+    setBulkBusy(true);
+    setError(null);
+    const failedNames: string[] = [];
+    const updatedMap = new Map<number, MenuItemRow>();
+
+    try {
+      const results = await Promise.allSettled(
+        candidates.map(async (item) => {
+          const res = await fetch(`/api/admin/menu-items/${item.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (res.status === 401) {
+            handleUnauthorized();
+            throw new Error("UNAUTHORIZED");
+          }
+          const data = (await res.json().catch(() => ({}))) as {
+            item?: MenuItemRow;
+            error?: string;
+          };
+          if (!res.ok) {
+            throw new Error(data.error ?? item.name);
+          }
+          updatedMap.set(item.id, {
+            ...item,
+            ...(data.item ?? {}),
+            isAvailable: data.item?.isAvailable ?? payload.isAvailable,
+            unavailableUntil:
+              data.item?.unavailableUntil !== undefined
+                ? data.item.unavailableUntil
+                : payload.unavailableUntil,
+          });
+        })
+      );
+
+      for (let i = 0; i < results.length; i++) {
+        if (results[i].status === "rejected") {
+          const reason = (results[i] as PromiseRejectedResult).reason;
+          if (reason?.message !== "UNAUTHORIZED") {
+            failedNames.push(candidates[i].name);
+          }
+        }
+      }
+
+      if (updatedMap.size > 0) {
+        setCategories((prev) =>
+          prev.map((cat) => ({
+            ...cat,
+            items: (cat.items ?? []).map((m) => updatedMap.get(m.id) ?? m),
+          }))
+        );
+      }
+
+      if (failedNames.length > 0) {
+        setError(`部分品項更新失敗：${failedNames.join("、")}`);
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }
   async function savePrice(item: MenuItemRow) {
     const nextPrice = Number(priceDrafts[item.id]);
     if (!Number.isInteger(nextPrice) || nextPrice < 0) {
@@ -1298,6 +1438,53 @@ export function AdminDashboard({
           </div>
         ) : activeTab === "inventory" ? (
           <section className="space-y-4">
+          {/* bulkKeyword 批次工具列 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-line bg-paper-deep/60 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={bulkKeyword}
+                onChange={(e) => setBulkKeyword(e.target.value)}
+                placeholder="關鍵字（如：咖哩、雞排，至少 2 字）"
+                className="w-56 rounded-sm border border-line bg-paper px-2.5 py-1.5 text-xs text-ink"
+              />
+              <select
+                aria-label="篩選分類"
+                value={selectedCategoryId}
+                onChange={(e) => setSelectedCategoryId(e.target.value === "ALL" ? "ALL" : Number(e.target.value))}
+                className="rounded-sm border border-line bg-paper px-2 py-1.5 text-xs text-ink"
+              >
+                <option value="ALL">全部分類</option>
+                {categories.map((cat) => (<option key={cat.id} value={cat.id}>{cat.name}</option>))}
+              </select>
+              <label className="flex items-center gap-1.5 text-xs text-ink">
+                <input type="checkbox" checked={onlyUnavailable} onChange={(e) => setOnlyUnavailable(e.target.checked)} />
+                只看已售完
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-ink-muted">
+                {bulkKeyword.trim().length >= 2 ? `符合 ${getMatchedBulkItems().length} 項` : "輸入關鍵字可批次操作"}
+              </span>
+              <select
+                aria-label="批次售完模式"
+                value={bulkMode}
+                disabled={bulkBusy || busyId !== null}
+                onChange={(e) => setBulkMode(e.target.value as Exclude<AvailabilityMode, "AVAILABLE">)}
+                className="rounded-sm border border-line bg-paper px-2 py-1.5 text-xs text-ink"
+              >
+                <option value="TODAY">今日無法供應</option>
+                <option value="30M">關閉 30 分鐘</option>
+                <option value="MANUAL">直到再次開啟</option>
+              </select>
+              <Button size="sm" variant="seal" disabled={bulkBusy || busyId !== null || bulkKeyword.trim().length < 2} onClick={() => void applyBulkAvailability("SOLD_OUT")}>
+                一鍵設為售完
+              </Button>
+              <Button size="sm" variant="outline" disabled={bulkBusy || busyId !== null || bulkKeyword.trim().length < 2} onClick={() => void applyBulkAvailability("RESTORE")}>
+                一鍵恢復供應
+              </Button>
+            </div>
+          </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
