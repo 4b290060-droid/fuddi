@@ -701,6 +701,7 @@ export function AdminDashboard({
   const [bulkKeyword, setBulkKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
   const [selectedBulkIds, setSelectedBulkIds] = useState<number[]>([]);
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<number, boolean>>({});
   const [bulkMode, setBulkMode] = useState<Exclude<AvailabilityMode, "AVAILABLE">>("TODAY");
   const [bulkBusy, setBulkBusy] = useState(false);
   const [onlyUnavailable, setOnlyUnavailable] = useState(false);
@@ -1685,78 +1686,78 @@ export function AdminDashboard({
                 </p>
               ) : null}
             </form>
-{visibleCategories.map((cat) => (
-              <div
-                key={cat.id}
-                className="space-y-2.5 rounded-sm border border-line bg-paper p-4"
-              >
-                <h2 className="font-serif-title text-base font-bold">
-                  {cat.name}（{cat.items?.length ?? 0}）
-                </h2>
-                <div className="divide-y divide-line">
-                  {(cat.items ?? []).map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">{item.name}</span>
-                        <span
-                          className={`rounded-sm px-2 py-0.5 text-xs ${
-                            item.isAvailable
-                              ? "bg-paper-deep text-ink"
-                              : "bg-seal/15 text-seal"
-                          }`}
-                        >
-                          {formatUnavailableLabel(item)}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Input
-                          type="number"
-                          value={priceDrafts[item.id] ?? String(item.price)}
-                          onChange={(e) =>
-                            setPriceDrafts((prev) => ({
-                              ...prev,
-                              [item.id]: e.target.value,
-                            }))
-                          }
-                          className="w-24"
-                        />
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busyId !== null}
-                          onClick={() => void savePrice(item)}
-                        >
-                          改價
-                        </Button>
-                          <select
-                            aria-label={`${item.name} 供應狀態`}
-                            disabled={busyId !== null}
-                            value={item.isAvailable ? "AVAILABLE" : item.unavailableUntil ? "TIMED" : "MANUAL"}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              if (val === "AVAILABLE") void setItemAvailability(item, "AVAILABLE");
-                              else if (val === "30M") void setItemAvailability(item, "30M");
-                              else if (val === "TODAY") void setItemAvailability(item, "TODAY");
-                              else if (val === "MANUAL") void setItemAvailability(item, "MANUAL");
-                            }}
-                            className="rounded-sm border border-line bg-paper px-2 py-1 text-xs text-ink"
-                          >
-                            <option value="AVAILABLE">供應中</option>
-                            <option value="30M">關閉 30 分鐘</option>
-                            <option value="TODAY">今日售完（隔日自動開啟）</option>
-                            <option value="MANUAL">售完（直到手動開啟）</option>
-                          </select>
-                      </div>
-                    </div>
-                  ))}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+                <span>分類清單（點擊分類標題可展開／收合）</span>
+                <div className="flex items-center gap-3">
+                  <button type="button" className="underline hover:text-ink" onClick={() => setCollapsedCategories({})}>全部展開</button>
+                  <button type="button" className="underline hover:text-ink" onClick={() => {
+                    const next: Record<number, boolean> = {};
+                    for (const c of visibleCategories) next[c.id] = true;
+                    setCollapsedCategories(next);
+                  }}>全部收合</button>
                 </div>
               </div>
-            ))}
+              {visibleCategories.map((cat) => {
+                const allItems = cat.items ?? [];
+                const soldOutCount = allItems.filter((i) => !i.isAvailable || Boolean(i.unavailableUntil)).length;
+                const kw = appliedKeyword.trim().toLowerCase();
+                const filteredItems = allItems.filter((item) => {
+                  if (onlyUnavailable && item.isAvailable && !item.unavailableUntil) return false;
+                  if (kw.length >= 2 && !item.name.toLowerCase().includes(kw)) return false;
+                  return true;
+                });
+                const hasDefaultOpen = soldOutCount > 0 || kw.length >= 2;
+                const isCollapsed = collapsedCategories[cat.id] ?? !hasDefaultOpen;
+                if (onlyUnavailable && filteredItems.length === 0) return null;
+                return (
+                  <div key={cat.id} className="rounded-sm border border-line bg-paper p-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setCollapsedCategories((prev) => ({ ...prev, [cat.id]: !isCollapsed }))}
+                      className="flex w-full items-center justify-between gap-2 text-left"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-ink-muted">{isCollapsed ? "▸" : "▾"}</span>
+                        <h2 className="font-serif-title text-base font-bold">{cat.name}</h2>
+                        <span className="rounded-sm bg-paper-deep px-2 py-0.5 text-xs text-ink-muted">
+                          {filteredItems.length} 項
+                        </span>
+                        {soldOutCount > 0 && (
+                          <span className="rounded-sm bg-seal/15 px-2 py-0.5 text-xs text-seal">
+                            售完 {soldOutCount}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-xs text-ink-muted">{isCollapsed ? "展開" : "收合"}</span>
+                    </button>
+                    {!isCollapsed && (
+                      <div className="mt-2.5 divide-y divide-line">
+                        {filteredItems.map((item) => (
+                          <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                            <div className="flex items-center gap-2">
+                              <span className="font-medium">{item.name}</span>
+                              <span className={`rounded-sm px-2 py-0.5 text-xs ${item.isAvailable ? "bg-paper-deep text-ink" : "bg-seal/15 text-seal"}`}>
+                                {formatUnavailableLabel(item)}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Input
+                                type="number"
+                                value={priceDrafts[item.id] ?? String(item.price)}
+                                onChange={(e) => setPriceDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                                className="w-24"
+                              />
+                              <Button type="button" size="sm" variant="outline" disabled={busyId !== null} onClick={() => void savePrice(item)}>
+                                改價
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
           </section>
         ) : activeTab === "revenue" ? (
           <section className="space-y-4 rounded-sm border border-line bg-paper p-5">
