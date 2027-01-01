@@ -41,6 +41,7 @@ export type MenuItemRow = {
   name: string;
   price: number;
   isAvailable: boolean;
+  unavailableUntil?: string | Date | null;
   categoryId: number;
   sortOrder?: number;
   imageUrl?: string | null;
@@ -603,32 +604,100 @@ export function AdminDashboard({
     }
   }
 
-  async function toggleAvailability(item: MenuItemRow) {
+  type AvailabilityMode = "AVAILABLE" | "30M" | "TODAY" | "MANUAL";
+
+  function getNextTaipeiMidnightIso(now: Date = new Date()): string {
+    const taipeiOffsetMs = 8 * 60 * 60 * 1000;
+    const taipeiNow = new Date(now.getTime() + taipeiOffsetMs);
+    taipeiNow.setUTCHours(24, 0, 0, 0);
+    return new Date(taipeiNow.getTime() - taipeiOffsetMs).toISOString();
+  }
+
+  function formatUnavailableLabel(item: MenuItemRow): string {
+    if (item.isAvailable) return "供應中";
+    if (!item.unavailableUntil) return "已售完（手動恢復）";
+    const until = new Date(item.unavailableUntil);
+    if (Number.isNaN(until.getTime())) return "已售完";
+    const diffMs = until.getTime() - Date.now();
+    if (diffMs <= 0) return "已到期（待刷新）";
+    const mins = Math.ceil(diffMs / 60000);
+    if (mins <= 120) return `已售完（剩餘 ${mins} 分鐘）`;
+    const taipeiStr = until.toLocaleTimeString("zh-TW", {
+      timeZone: "Asia/Taipei",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    return `今日售完（${taipeiStr} 自動恢復）`;
+  }
+
+  async function setItemAvailability(item: MenuItemRow, mode: AvailabilityMode) {
     setBusyId(`avail-${item.id}`);
     setError(null);
     try {
+      let payload: { isAvailable: boolean; unavailableUntil: string | null };
+      if (mode === "AVAILABLE") {
+        payload = { isAvailable: true, unavailableUntil: null };
+      } else if (mode === "30M") {
+        payload = {
+          isAvailable: false,
+          unavailableUntil: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+        };
+      } else if (mode === "TODAY") {
+        payload = {
+          isAvailable: false,
+          unavailableUntil: getNextTaipeiMidnightIso(),
+        };
+      } else {
+        payload = { isAvailable: false, unavailableUntil: null };
+      }
+
       const res = await fetch(`/api/admin/menu-items/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isAvailable: !item.isAvailable }),
+        body: JSON.stringify(payload),
       });
       if (res.status === 401) {
         handleUnauthorized();
         return;
       }
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        item?: MenuItemRow;
+        error?: string;
+      };
       if (!res.ok) {
         setError(data.error ?? "更新上下架狀態失敗。");
         return;
       }
-      await loadAll();
+      setCategories((prev) =>
+        prev.map((cat) =>
+          cat.id === item.categoryId && Array.isArray(cat.items)
+            ? {
+                ...cat,
+                items: cat.items.map((m) =>
+                  m.id === item.id
+                    ? {
+                        ...m,
+                        ...(data.item ?? {}),
+                        isAvailable: data.item?.isAvailable ?? payload.isAvailable,
+                        unavailableUntil:
+                          data.item?.unavailableUntil !== undefined
+                            ? data.item.unavailableUntil
+                            : payload.unavailableUntil,
+                      }
+                    : m
+                ),
+              }
+            : cat
+        )
+      );
+
     } catch {
-      setError("網路異常，更新上下架狀態失敗。");
+      setError("網路錯誤，無法更新上下架狀態。");
     } finally {
       setBusyId(null);
     }
   }
-
   async function savePrice(item: MenuItemRow) {
     const nextPrice = Number(priceDrafts[item.id]);
     if (!Number.isInteger(nextPrice) || nextPrice < 0) {
@@ -1324,7 +1393,7 @@ export function AdminDashboard({
                               : "bg-seal/15 text-seal"
                           }`}
                         >
-                          {item.isAvailable ? "供應中" : "已售完"}
+                          {formatUnavailableLabel(item)}
                         </span>
                       </div>
 
@@ -1349,15 +1418,24 @@ export function AdminDashboard({
                         >
                           改價
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={item.isAvailable ? "outline" : "seal"}
-                          disabled={busyId !== null}
-                          onClick={() => void toggleAvailability(item)}
-                        >
-                          {item.isAvailable ? "設為售完" : "恢復供應"}
-                        </Button>
+                          <select
+                            aria-label={`${item.name} 供應狀態`}
+                            disabled={busyId !== null}
+                            value={item.isAvailable ? "AVAILABLE" : item.unavailableUntil ? "TIMED" : "MANUAL"}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === "AVAILABLE") void setItemAvailability(item, "AVAILABLE");
+                              else if (val === "30M") void setItemAvailability(item, "30M");
+                              else if (val === "TODAY") void setItemAvailability(item, "TODAY");
+                              else if (val === "MANUAL") void setItemAvailability(item, "MANUAL");
+                            }}
+                            className="rounded-sm border border-line bg-paper px-2 py-1 text-xs text-ink"
+                          >
+                            <option value="AVAILABLE">供應中</option>
+                            <option value="30M">關閉 30 分鐘</option>
+                            <option value="TODAY">今日售完（隔日自動開啟）</option>
+                            <option value="MANUAL">售完（直到手動開啟）</option>
+                          </select>
                       </div>
                     </div>
                   ))}

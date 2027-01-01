@@ -30,6 +30,7 @@ export async function PATCH(request: Request, context: Ctx) {
 
   let body: {
     isAvailable?: boolean;
+    unavailableUntil?: string | null;
     price?: number;
     imageUrl?: string | null;
   };
@@ -41,6 +42,7 @@ export async function PATCH(request: Request, context: Ctx) {
 
   const data: {
     isAvailable?: boolean;
+    unavailableUntil?: Date | null;
     price?: number;
     imageUrl?: string | null;
   } = {};
@@ -50,6 +52,30 @@ export async function PATCH(request: Request, context: Ctx) {
       return NextResponse.json({ error: "isAvailable 必須是布林值。" }, { status: 400 });
     }
     data.isAvailable = body.isAvailable;
+  }
+
+  if (body.unavailableUntil !== undefined) {
+    if (body.unavailableUntil === null) {
+      data.unavailableUntil = null;
+    } else if (typeof body.unavailableUntil === "string") {
+      const parsed = new Date(body.unavailableUntil);
+      if (Number.isNaN(parsed.getTime())) {
+        return NextResponse.json(
+          { error: "unavailableUntil 日期格式不正確。" },
+          { status: 400 }
+        );
+      }
+      data.unavailableUntil = parsed;
+    } else {
+      return NextResponse.json(
+        { error: "unavailableUntil 格式不正確。" },
+        { status: 400 }
+      );
+    }
+  }
+
+  if (data.isAvailable === true && body.unavailableUntil === undefined) {
+    data.unavailableUntil = null;
   }
 
   if (body.price !== undefined) {
@@ -84,6 +110,7 @@ export async function PATCH(request: Request, context: Ctx) {
       name: true,
       price: true,
       isAvailable: true,
+      unavailableUntil: true,
       categoryId: true,
       imageUrl: true,
       updatedAt: true,

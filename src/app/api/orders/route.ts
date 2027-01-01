@@ -1,3 +1,4 @@
+import { isMenuItemCurrentlyAvailable } from "@/lib/menu-availability";
 import { NextResponse } from "next/server";
 import {
   formatWindowsLabel,
@@ -249,6 +250,7 @@ if (targetDate) {
         name: true,
         price: true,
         isAvailable: true,
+        unavailableUntil: true,
       },
     });
 
@@ -256,7 +258,7 @@ if (targetDate) {
       return badRequest("部分餐點不存在，請重新整理菜單。");
     }
 
-    const unavailable = dbItems.filter((i) => !i.isAvailable);
+    const unavailable = dbItems.filter((i) => !isMenuItemCurrentlyAvailable(i));
     if (unavailable.length > 0) {
       return badRequest(
         `以下餐點目前已售完：${unavailable.map((i) => i.name).join("、")}`,

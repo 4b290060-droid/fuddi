@@ -1,3 +1,4 @@
+import { isMenuItemCurrentlyAvailable } from "@/lib/menu-availability";
 import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { normalizeDeliveryFee } from "@/lib/pricing";
@@ -29,6 +30,7 @@ async function MenuContent() {
         price: true,
         imageUrl: true,
         isAvailable: true,
+        unavailableUntil: true,
         categoryId: true,
       },
     }),
@@ -73,7 +75,7 @@ async function MenuContent() {
         description: item.description,
         price: item.price,
         imageUrl: item.imageUrl?.trim() || "/logo.png",
-        isAvailable: item.isAvailable,
+        isAvailable: isMenuItemCurrentlyAvailable(item),
         categoryId: item.categoryId,
       })),
     };
